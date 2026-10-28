@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>30分鐘核心與臀中肌訓練</title>
+<style>
+  :root {
+    --bg: #121212;
+    --card: #1e1e1e;
+    --primary: #10b981;
+    --accent: #3b82f6;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 14px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 10px; border-bottom: 1px solid #333;
+  }
+  .progress-text { font-size: 14px; color: var(--muted); font-weight: 600; }
+  .badge {
+    background: #2dd4bf22; color: #2dd4bf; padding: 4px 10px;
+    border-radius: 99px; font-size: 13px; font-weight: bold;
+  }
+  .card {
+    flex: 1; background: var(--card); border-radius: 16px;
+    padding: 18px; margin: 12px 0; display: flex; flex-direction: column;
+    justify-content: space-between; overflow-y: auto; border: 1px solid #2e2e2e;
+  }
+  .phase-tag { font-size: 13px; color: var(--warn); font-weight: bold; margin-bottom: 4px; }
+  h1 { font-size: 24px; margin: 0 0 8px 0; line-height: 1.25; }
+  .rep-box {
+    background: #27272a; padding: 12px 14px; border-radius: 12px;
+    font-size: 20px; font-weight: 800; color: var(--primary);
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 12px;
+  }
+  .band-tag { font-size: 13px; padding: 4px 8px; border-radius: 6px; background: #3f3f46; color: #fff; font-weight: normal; }
+  .band-on { background: #b45309; color: #fef3c7; }
+  .tips {
+    font-size: 15px; line-height: 1.6; color: #d1d5db;
+    background: #18181b; padding: 12px 14px; border-radius: 12px;
+    border-left: 4px solid var(--accent); margin-bottom: 12px;
+  }
+  .timer-box {
+    text-align: center; background: #18181b; padding: 14px;
+    border-radius: 12px; margin-bottom: 10px; border: 1px solid #333;
+  }
+  .time-display { font-size: 44px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--warn); }
+  .timer-btns { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+  .btn-sm {
+    padding: 8px 16px; border-radius: 8px; border: none; font-size: 14px;
+    font-weight: bold; cursor: pointer; background: #374151; color: #fff;
+  }
+  .btn-sm.start { background: var(--accent); }
+  .yt-btn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 100%; padding: 10px; background: #dc262622; color: #f87171;
+    border: 1px solid #dc262666; border-radius: 10px; text-decoration: none;
+    font-weight: bold; font-size: 14px; margin-top: auto;
+  }
+  .footer-nav { display: flex; gap: 10px; }
+  .btn-prev {
+    width: 28%; padding: 16px; border-radius: 14px; border: 1px solid #444;
+    background: #27272a; color: var(--text); font-size: 16px; font-weight: bold;
+  }
+  .btn-next {
+    flex: 1; padding: 16px; border-radius: 14px; border: none;
+    background: var(--primary); color: #000; font-size: 18px; font-weight: 900;
+  }
+  .rest-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.92);
+    z-index: 50; flex-direction: column; justify-content: center; align-items: center; padding: 20px;
+  }
+  .rest-overlay.active { display: flex; }
+  .rest-time { font-size: 72px; font-weight: 900; color: var(--primary); margin: 16px 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="progress-text" id="stepCounter">步驟 1 / 21</span>
+  <span class="badge" id="roundBadge">🔥 熱身階段</span>
+</header>
+
+<div class="card">
+  <div>
+    <div class="phase-tag" id="phaseTag">第一階段：喚醒核心</div>
+    <h1 id="exTitle">仰臥骨盆後傾呼吸</h1>
+    <div class="rep-box">
+      <span id="exReps">10 次深呼吸</span>
+      <span class="band-tag" id="bandTag">免彈力帶</span>
+    </div>
+    <div class="tips" id="exTips"></div>
+    
+    <div class="timer-box" id="timerBox" style="display:none;">
+      <div class="time-display" id="actionTimer">00:45</div>
+      <div class="timer-btns">
+        <button class="btn-sm start" onclick="toggleActionTimer()" id="timerToggleBtn">▶️ 開始計時</button>
+        <button class="btn-sm" onclick="resetActionTimer()">🔄 重設</button>
+      </div>
+    </div>
+  </div>
+
+  <a href="#" target="_blank" class="yt-btn" id="ytLink">▶️ 開啟 YouTube 看此動作教學</a>
+</div>
+
+<div class="footer-nav">
+  <button class="btn-prev" onclick="prevStep()">⬅️ 上一步</button>
+  <button class="btn-next" onclick="completeStep()" id="nextBtn">完成本組 ✅</button>
+</div>
+
+<div class="rest-overlay" id="restModal">
+  <div style="font-size:18px; color:#9ca3af;">組間休息中，深呼吸調整...</div>
+  <div class="rest-time" id="restTimerDisplay">35</div>
+  <div style="font-size:16px; color:#fbbf24; margin-bottom:24px; text-align:center;" id="nextUpText">下一動：彈力帶臀橋</div>
+  <button class="btn-next" style="width:80%; max-width:280px; flex:none;" onclick="skipRest()">跳過休息，直接開始 ⚡</button>
+</div>
+
+<script>
+const steps = [
+  { phase: "🔥 第一階段：熱身喚醒", badge: "熱身 1/2", title: "仰臥骨盆後傾呼吸", reps: "10 次慢速深呼吸", band: "可先套膝上", bandOn: false, rest: 15, timer: 0, yt: "https://www.youtube.com/results?search_query=骨盆後傾+躺姿+核心", tips: "• 平躺屈膝踩地。<br>• 吐氣時把肚臍往地板深處壓，讓「下背完全貼平墊子」不留空隙。<br>• 喚醒深層腹橫肌，保護腰椎。" },
+  { phase: "🔥 第一階段：熱身喚醒", badge: "熱身 2/2", title: "彈力帶蚌殼式 (熱身喚醒)", reps: "左右各 10 下", band: "🟡 套膝蓋上方", bandOn: true, rest: 30, timer: 0, yt: "https://www.youtube.com/results?search_query=彈力帶+蚌殼式+教學", tips: "• 側躺屈膝、腳跟貼齊，將上方膝蓋張開對抗彈力帶。<br>• <b>關鍵：</b>手扶骨盆，身體與骨盆絕對不能往後翻！先把臀中肌叫醒。" }
+];
+
+for (let r = 1; r <= 4; r++) {
+  steps.push(
+    { phase: `💪 第二階段：核心主循環`, badge: `第 ${r} / 4 輪`, title: `1. 死蟲式 (Deadbug)`, reps: "左右交替共 12~16 下", band: "免彈力帶/放鬆", bandOn: false, rest: 35, timer: 0, yt: "https://www.youtube.com/results?search_query=死蟲式+核心+教學", tips: "• 仰臥雙手舉高，雙腳屈膝抬起 90 度。<br>• 對側手腳慢速往地板延伸，停頓 2 秒拉回。<br>• <b>防代償：</b>全程下背死死貼緊地板，腰絕不能拱起！" },
+    { phase: `💪 第二階段：核心主循環`, badge: `第 ${r} / 4 輪`, title: `2. 彈力帶臀橋`, reps: "慢速 12~15 下", band: "🟡 套膝上外撐", bandOn: true, rest: 35, timer: 0, yt: "https://www.youtube.com/results?search_query=彈力帶+臀橋+教學", tips: "• 雙膝往外微撐開彈力帶，屁股夾緊往上頂起。<br>• 頂點停頓 2 秒，頭、肩、臀、膝呈一直線，做完這組可先拆下彈力帶。" },
+    { phase: `💪 第二階段：核心主循環`, badge: `第 ${r} / 4 輪`, title: `3. 鳥狗式 (Bird-Dog)`, reps: "左右交替共 12 下", band: "拆下彈力帶", bandOn: false, rest: 35, timer: 0, yt: "https://www.youtube.com/results?search_query=鳥狗式+核心+教學", tips: "• 四足跪姿，對側手腳延伸呈水平直線，停頓 2 秒。<br>• <b>護肩提示：</b>若右肩微酸，右手撐地時手肘可微彎不鎖死，專注肚子收緊不塌腰。" },
+    { phase: `💪 第二階段：核心主循環`, badge: `第 ${r} / 4 輪`, title: `4. 單手啞鈴原地踏步 / 農夫走路`, reps: "計時 45~60 秒", band: "左手單提 5kg", bandOn: false, rest: 60, timer: 45, yt: "https://www.youtube.com/results?search_query=啞鈴+農夫走路+核心", tips: "• <b>左手單提 5kg 啞鈴</b>（讓右手徹底休息），挺胸把肩膀往後下方收穩。<br>• 在原地慢速高抬腿踏步（或小步慢走），肚子鎖死抵抗單邊重量，身體絕不歪斜！" }
+  );
+}
+
+steps.push(
+  { phase: "🧘 第三階段：緩和伸展", badge: "伸展 1/3", title: "嬰兒式趴姿深呼吸", reps: "計時 120 秒", band: "全身放鬆", bandOn: false, rest: 0, timer: 120, yt: "https://www.youtube.com/results?search_query=瑜珈+嬰兒式", tips: "• 臀部坐向腳跟，雙手往前延伸趴在墊子上。<br>• 徹底釋放右肩與下背部的張力。" },
+  { phase: "🧘 第三階段：緩和伸展", badge: "伸展 2/3", title: "躺姿翹二郎腿抱膝", reps: "左右各 60 秒", band: "伸展臀中肌", bandOn: false, rest: 0, timer: 120, yt: "https://www.youtube.com/results?search_query=躺姿+臀肌伸展+翹腳", tips: "• 躺姿將右腳踝跨在左膝上，雙手抱住左大腿往胸口拉。<br>• 伸展剛才出力的屁股外側，60 秒後換邊。" },
+  { phase: "🧘 第三階段：緩和伸展", badge: "伸展 3/3", title: "坐姿溫和蝴蝶式", reps: "計時 60 秒", band: "放鬆大腿內側", bandOn: false, rest: 0, timer: 60, yt: "https://www.youtube.com/results?search_query=蝴蝶式+大腿內側伸展", tips: "• 坐姿雙腳腳底貼合，讓膝蓋自然往兩側垂下。<br>• 溫和舒緩前天超慢跑痠痛的大腿內側（切勿用力往下壓）。" }
+);
+
+let idx = 0, actInterval = null, actTimeLeft = 0, restInterval = null;
+
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    osc.type = "sine"; osc.frequency.value = 880;
+    osc.connect(ctx.destination);
+    osc.start(); setTimeout(() => osc.stop(), 200);
+  } catch(e){}
+}
+
+function render() {
+  clearInterval(actInterval); actInterval = null;
+  const s = steps[idx];
+  document.getElementById("stepCounter").innerText = `步驟 ${idx + 1} / ${steps.length}`;
+  document.getElementById("roundBadge").innerText = s.badge;
+  document.getElementById("phaseTag").innerText = s.phase;
+  document.getElementById("exTitle").innerText = s.title;
+  document.getElementById("exReps").innerText = s.reps;
+  const bTag = document.getElementById("bandTag");
+  bTag.innerText = s.band;
+  bTag.className = s.bandOn ? "band-tag band-on" : "band-tag";
+  document.getElementById("exTips").innerHTML = s.tips;
+  document.getElementById("ytLink").href = s.yt;
+
+  const tBox = document.getElementById("timerBox");
+  if (s.timer > 0) {
+    tBox.style.display = "block";
+    actTimeLeft = s.timer;
+    updateActTimerText();
+    document.getElementById("timerToggleBtn").innerText = "▶️ 開始計時";
+  } else {
+    tBox.style.display = "none";
+  }
+  document.getElementById("nextBtn").innerText = (idx === steps.length - 1) ? "🎉 完成今日訓練！" : "完成本組 ✅";
+}
+
+function updateActTimerText() {
+  const m = String(Math.floor(actTimeLeft / 60)).padStart(2, '0');
+  const sec = String(actTimeLeft % 60).padStart(2, '0');
+  document.getElementById("actionTimer").innerText = `${m}:${sec}`;
+}
+
+function toggleActionTimer() {
+  const btn = document.getElementById("timerToggleBtn");
+  if (actInterval) {
+    clearInterval(actInterval); actInterval = null;
+    btn.innerText = "▶️ 繼續計時";
+  } else {
+    btn.innerText = "⏸️ 暫停";
+    actInterval = setInterval(() => {
+      actTimeLeft--; updateActTimerText();
+      if (actTimeLeft <= 0) {
+        clearInterval(actInterval); actInterval = null;
+        beep(); btn.innerText = "✅ 時間到！";
+      }
+    }, 1000);
+  }
+}
+
+function resetActionTimer() {
+  clearInterval(actInterval); actInterval = null;
+  actTimeLeft = steps[idx].timer; updateActTimerText();
+  document.getElementById("timerToggleBtn").innerText = "▶️ 開始計時";
+}
+
+function completeStep() {
+  if (idx >= steps.length - 1) {
+    alert("太強了！已完成今日 30 分鐘核心與臀中肌訓練！");
+    idx = 0; render(); return;
+  }
+  const restSec = steps[idx].rest;
+  idx++;
+  render();
+  if (restSec > 0) startRest(restSec);
+}
+
+function prevStep() { if (idx > 0) { idx--; render(); } }
+
+function startRest(sec) {
+  const modal = document.getElementById("restModal");
+  const disp = document.getElementById("restTimerDisplay");
+  document.getElementById("nextUpText").innerText = `下一動：${steps[idx].title}`;
+  let left = sec; disp.innerText = left;
+  modal.classList.add("active");
+  clearInterval(restInterval);
+  restInterval = setInterval(() => {
+    left--; disp.innerText = left;
+    if (left <= 0) { beep(); skipRest(); }
+  }, 1000);
+}
+
+function skipRest() {
+  clearInterval(restInterval);
+  document.getElementById("restModal").classList.remove("active");
+}
+
+render();
+</script>
+</body>
+</html>
