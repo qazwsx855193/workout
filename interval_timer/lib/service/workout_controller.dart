@@ -33,6 +33,10 @@ class WorkoutController extends ChangeNotifier {
   String _runningName = '';
   bool _starting = false;
 
+  /// Home page last shown (basic interval or saved workouts), kept so
+  /// returning from a run lands on the same page.
+  int homePage = 0;
+
   MetronomePlayer? _preview;
   bool _previewing = false;
   Timer? _previewReload;
@@ -162,6 +166,14 @@ class WorkoutController extends ChangeNotifier {
 
   void deleteWorkout(String id) {
     _workouts = _workouts.where((w) => w.id != id).toList();
+    _saveWorkouts();
+  }
+
+  /// Puts a deleted workout back at [index] (undo).
+  void restoreWorkout(CustomWorkout workout, int index) {
+    if (!canAddWorkout || workoutById(workout.id) != null) return;
+    _workouts = [..._workouts]
+      ..insert(index.clamp(0, _workouts.length), workout);
     _saveWorkouts();
   }
 

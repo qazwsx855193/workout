@@ -45,5 +45,12 @@ ThemeData buildTheme() {
       bodyColor: Palette.text,
       displayColor: Palette.text,
     ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Palette.surfaceHigh,
+      contentTextStyle: const TextStyle(fontSize: 16, color: Palette.text),
+      actionTextColor: Palette.work,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
   );
 }

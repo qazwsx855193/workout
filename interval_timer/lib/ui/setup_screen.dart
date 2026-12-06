@@ -3,14 +3,165 @@ import 'package:flutter/services.dart';
 
 import '../service/protocol.dart';
 import '../service/workout_controller.dart';
-import '../workout/workout_plan.dart';
 import '../workout/blocks.dart';
+import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
 import 'palette.dart';
+import 'swipe_action.dart';
 
-class SetupScreen extends StatelessWidget {
+/// Home: the basic interval on the first page, saved workouts one swipe to
+/// the right.
+class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key, required this.controller});
+
+  final WorkoutController controller;
+
+  @override
+  State<SetupScreen> createState() => _SetupScreenState();
+}
+
+class _SetupScreenState extends State<SetupScreen> {
+  late int _page = widget.controller.homePage;
+  late final PageController _pages = PageController(initialPage: _page);
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int page) => _pages.animateToPage(
+    page,
+    duration: const Duration(milliseconds: 280),
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PageTabs(page: _page, onTap: _goTo),
+              Expanded(
+                child: PageView(
+                  controller: _pages,
+                  onPageChanged: (page) {
+                    setState(() => _page = page);
+                    widget.controller.homePage = page;
+                  },
+                  children: [
+                    _BasicPage(controller: widget.controller),
+                    _WorkoutsPage(controller: widget.controller),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageTabs extends StatelessWidget {
+  const _PageTabs({required this.page, required this.onTap});
+
+  static const _titles = [basicIntervalName, '我的課表'];
+  static const _keys = [Key('tabBasic'), Key('tabWorkouts')];
+
+  final int page;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      child: Row(
+        children: [
+          for (var i = 0; i < _titles.length; i++)
+            InkWell(
+              key: _keys[i],
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => onTap(i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 200),
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1,
+                        color: i == page ? Palette.text : Palette.muted,
+                      ),
+                      child: Text(_titles[i]),
+                    ),
+                    const SizedBox(height: 4),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      height: 3,
+                      width: i == page ? 28 : 0,
+                      decoration: BoxDecoration(
+                        color: Palette.work,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Large pinned button at the bottom of each home page.
+class _BottomButton extends StatelessWidget {
+  const _BottomButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.primary = true,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 64,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: primary ? Palette.work : Palette.surfaceHigh,
+          foregroundColor: primary ? Palette.onPhase : Palette.text,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 4,
+          ),
+        ),
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+class _BasicPage extends StatelessWidget {
+  const _BasicPage({required this.controller});
 
   final WorkoutController controller;
 
@@ -19,115 +170,226 @@ class SetupScreen extends StatelessWidget {
     final c = controller.config;
     void update(WorkoutConfig next) => controller.updateConfig(next);
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppCard(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Text(
-                            '間歇跑',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1,
-                            ),
-                          ),
+                        SettingRow(
+                          label: phaseLabel(Phase.prep),
+                          color: Palette.prep,
+                          value: c.prepSec,
+                          isTime: true,
+                          min: 0,
+                          max: WorkoutConfig.maxPrepSec,
+                          step: 5,
+                          onChanged: (v) => update(c.copyWith(prepSec: v)),
                         ),
-                        const _SectionTitle(basicIntervalName),
-                        AppCard(
-                          child: Column(
-                            children: [
-                              SettingRow(
-                                label: phaseLabel(Phase.prep),
-                                color: Palette.prep,
-                                value: c.prepSec,
-                                isTime: true,
-                                min: 0,
-                                max: WorkoutConfig.maxPrepSec,
-                                step: 5,
-                                onChanged: (v) =>
-                                    update(c.copyWith(prepSec: v)),
-                              ),
-                              const RowDivider(),
-                              SettingRow(
-                                label: phaseLabel(Phase.work),
-                                color: Palette.work,
-                                value: c.workSec,
-                                isTime: true,
-                                min: WorkoutConfig.minWorkSec,
-                                max: WorkoutConfig.maxPhaseSec,
-                                step: 5,
-                                onChanged: (v) =>
-                                    update(c.copyWith(workSec: v)),
-                              ),
-                              const RowDivider(),
-                              SettingRow(
-                                label: phaseLabel(Phase.rest),
-                                color: Palette.rest,
-                                value: c.restSec,
-                                isTime: true,
-                                min: 0,
-                                max: WorkoutConfig.maxPhaseSec,
-                                step: 5,
-                                onChanged: (v) =>
-                                    update(c.copyWith(restSec: v)),
-                              ),
-                              const RowDivider(),
-                              SettingRow(
-                                label: '組數',
-                                value: c.sets,
-                                isTime: false,
-                                min: WorkoutConfig.minSets,
-                                max: WorkoutConfig.maxSets,
-                                step: 1,
-                                onChanged: (v) => update(c.copyWith(sets: v)),
-                              ),
-                            ],
-                          ),
+                        const RowDivider(),
+                        SettingRow(
+                          label: phaseLabel(Phase.work),
+                          color: Palette.work,
+                          value: c.workSec,
+                          isTime: true,
+                          min: WorkoutConfig.minWorkSec,
+                          max: WorkoutConfig.maxPhaseSec,
+                          step: 5,
+                          onChanged: (v) => update(c.copyWith(workSec: v)),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
-                          child: _TotalSummary(config: c),
+                        const RowDivider(),
+                        SettingRow(
+                          label: phaseLabel(Phase.rest),
+                          color: Palette.rest,
+                          value: c.restSec,
+                          isTime: true,
+                          min: 0,
+                          max: WorkoutConfig.maxPhaseSec,
+                          step: 5,
+                          onChanged: (v) => update(c.copyWith(restSec: v)),
                         ),
-                        _MetronomeCard(controller: controller),
-                        _MyWorkouts(controller: controller),
+                        const RowDivider(),
+                        SettingRow(
+                          label: '組數',
+                          value: c.sets,
+                          isTime: false,
+                          min: WorkoutConfig.minSets,
+                          max: WorkoutConfig.maxSets,
+                          step: 1,
+                          onChanged: (v) => update(c.copyWith(sets: v)),
+                        ),
                       ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  height: 64,
-                  child: FilledButton(
-                    onPressed: controller.starting ? null : controller.start,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Palette.work,
-                      foregroundColor: Palette.onPhase,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 4,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: _TotalSummary(config: c),
+                  ),
+                  _MetronomeCard(controller: controller),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          _BottomButton(
+            label: '開始',
+            onPressed: controller.starting ? null : controller.start,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Saved custom workouts: tap to edit, play to start.
+class _WorkoutsPage extends StatelessWidget {
+  const _WorkoutsPage({required this.controller});
+
+  final WorkoutController controller;
+
+  void _open(BuildContext context, String id) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorkoutEditorScreen(controller: controller, workoutId: id),
+      ),
+    );
+  }
+
+  void _delete(BuildContext context, CustomWorkout workout, int index) {
+    controller.deleteWorkout(workout.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          // Float above the pinned bottom button.
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+          content: Text('已刪除「${workout.name}」'),
+          action: SnackBarAction(
+            label: '復原',
+            onPressed: () => controller.restoreWorkout(workout, index),
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final workouts = controller.workouts;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: workouts.isEmpty
+                ? const Center(
+                    child: Text(
+                      '還沒有課表',
+                      style: TextStyle(fontSize: 16, color: Palette.muted),
+                    ),
+                  )
+                : ListView.separated(
+                    itemCount: workouts.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) => SwipeToDelete(
+                      key: ValueKey(workouts[i].id),
+                      onDelete: () => _delete(context, workouts[i], i),
+                      child: _WorkoutTile(
+                        workout: workouts[i],
+                        canStart: !controller.starting,
+                        onOpen: () => _open(context, workouts[i].id),
+                        onStart: () => controller.startWorkout(workouts[i]),
                       ),
                     ),
-                    child: const Text('開始'),
                   ),
+          ),
+          const SizedBox(height: 16),
+          _BottomButton(
+            key: const Key('addWorkout'),
+            label: '新增課表',
+            primary: false,
+            onPressed: controller.canAddWorkout
+                ? () => _open(context, controller.addWorkout().id)
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkoutTile extends StatelessWidget {
+  const _WorkoutTile({
+    required this.workout,
+    required this.canStart,
+    required this.onOpen,
+    required this.onStart,
+  });
+
+  final CustomWorkout workout;
+  final bool canStart;
+  final VoidCallback onOpen;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = workout;
+    return Material(
+      color: Palette.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      w.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      w.canRun
+                          ? '${formatDuration(w.totalSec)}・${w.stepCount} 段'
+                          : '尚未完成',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Palette.muted,
+                        fontFeatures: tabular,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              IconButton.filled(
+                onPressed: w.canRun && canStart ? onStart : null,
+                icon: const Icon(Icons.play_arrow),
+                iconSize: 28,
+                style: IconButton.styleFrom(
+                  backgroundColor: Palette.work,
+                  foregroundColor: Palette.onPhase,
+                  disabledBackgroundColor: Palette.surfaceHigh,
+                  minimumSize: const Size(52, 52),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -285,143 +547,6 @@ class _TotalSummary extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text, {this.trailing});
-
-  final String text;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 8, 0, 8),
-    child: Row(
-      children: [
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 15,
-            color: Palette.muted,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1,
-          ),
-        ),
-        const Spacer(),
-        ?trailing,
-      ],
-    ),
-  );
-}
-
-/// Saved custom workouts: tap to edit, play to start.
-class _MyWorkouts extends StatelessWidget {
-  const _MyWorkouts({required this.controller});
-
-  final WorkoutController controller;
-
-  void _open(BuildContext context, String id) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            WorkoutEditorScreen(controller: controller, workoutId: id),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final workouts = controller.workouts;
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            '我的課表',
-            trailing: TextButton.icon(
-              key: const Key('addWorkout'),
-              onPressed: controller.canAddWorkout
-                  ? () => _open(context, controller.addWorkout().id)
-                  : null,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('新增'),
-              style: TextButton.styleFrom(foregroundColor: Palette.text),
-            ),
-          ),
-          if (workouts.isEmpty)
-            const AppCard(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Text(
-                  '還沒有課表',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Palette.muted),
-                ),
-              ),
-            ),
-          for (final w in workouts)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Material(
-                color: Palette.surface,
-                borderRadius: BorderRadius.circular(20),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _open(context, w.id),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                w.name,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                w.canRun
-                                    ? '${formatDuration(w.totalSec)}・${w.stepCount} 段'
-                                    : '尚未完成',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: Palette.muted,
-                                  fontFeatures: tabular,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton.filled(
-                          onPressed: w.canRun && !controller.starting
-                              ? () => controller.startWorkout(w)
-                              : null,
-                          icon: const Icon(Icons.play_arrow),
-                          iconSize: 28,
-                          style: IconButton.styleFrom(
-                            backgroundColor: Palette.work,
-                            foregroundColor: Palette.onPhase,
-                            disabledBackgroundColor: Palette.surfaceHigh,
-                            minimumSize: const Size(52, 52),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

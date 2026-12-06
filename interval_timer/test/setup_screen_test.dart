@@ -80,7 +80,8 @@ void main() {
   testWidgets('adding a workout opens the editor and lists it', (tester) async {
     final controller = await pumpSetup(tester);
 
-    await tester.ensureVisible(find.text('還沒有課表'));
+    await tester.tap(find.byKey(const Key('tabWorkouts')));
+    await tester.pumpAndSettle();
     expect(find.text('還沒有課表'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('addWorkout')));
@@ -97,5 +98,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('課表 1'), findsOneWidget);
     expect(find.text('24:10・9 段'), findsOneWidget);
+  });
+
+  testWidgets('swipe left deletes a workout, undo restores it', (tester) async {
+    final controller = await pumpSetup(tester);
+    controller.addWorkout();
+    controller.addWorkout();
+    await tester.tap(find.byKey(const Key('tabWorkouts')));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.text('課表 1'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('swipeDelete')));
+    await tester.pumpAndSettle();
+    expect(controller.workouts.map((w) => w.name), ['課表 2']);
+    expect(find.text('已刪除「課表 1」'), findsOneWidget);
+
+    await tester.tap(find.text('復原'));
+    await tester.pumpAndSettle();
+    expect(controller.workouts.map((w) => w.name), ['課表 1', '課表 2']);
+  });
+
+  testWidgets('swipe right on a workout goes back to the basic page', (
+    tester,
+  ) async {
+    final controller = await pumpSetup(tester);
+    controller.addWorkout();
+    await tester.tap(find.byKey(const Key('tabWorkouts')));
+    await tester.pumpAndSettle();
+    expect(controller.homePage, 1);
+
+    await tester.fling(find.text('課表 1'), const Offset(400, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(controller.homePage, 0);
+    expect(controller.workouts, hasLength(1));
   });
 }
