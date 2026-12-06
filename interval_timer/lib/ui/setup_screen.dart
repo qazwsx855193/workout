@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../service/protocol.dart';
+import '../service/cloud_backup.dart';
 import '../service/workout_controller.dart';
 import '../workout/blocks.dart';
 import '../workout/run_record.dart';
@@ -18,9 +19,10 @@ import 'swipe_action.dart';
 /// Home: the basic interval on the first page, saved workouts one swipe to
 /// the right.
 class SetupScreen extends StatefulWidget {
-  const SetupScreen({super.key, required this.controller});
+  const SetupScreen({super.key, required this.controller, this.cloud});
 
   final WorkoutController controller;
+  final CloudBackup? cloud;
 
   @override
   State<SetupScreen> createState() => _SetupScreenState();
@@ -74,7 +76,10 @@ class _SetupScreenState extends State<SetupScreen> {
                 onTap: _goTo,
                 onBackup: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => BackupScreen(controller: widget.controller),
+                    builder: (_) => BackupScreen(
+                      controller: widget.controller,
+                      cloud: widget.cloud,
+                    ),
                   ),
                 ),
               ),

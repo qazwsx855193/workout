@@ -148,14 +148,11 @@ BackupMerge mergeBackup({
   }
 
   final ids = {for (final r in history) r.id};
-  final newRuns = [
+  final newIds = {
     for (final r in incoming.history)
-      if (ids.add(r.id)) r,
-  ];
-  final runs = [...history, ...newRuns]
-    ..sort((a, b) => b.startedAtMs.compareTo(a.startedAtMs));
-  final kept = runs.length > maxHistory ? runs.sublist(0, maxHistory) : runs;
-  final keptIds = {for (final r in kept) r.id};
+      if (!ids.contains(r.id)) r.id,
+  };
+  final kept = joinHistory(history, incoming.history, maxHistory);
 
   return BackupMerge(
     workouts: merged,
@@ -163,8 +160,19 @@ BackupMerge mergeBackup({
     workoutsAdded: added,
     workoutsUpdated: updated,
     workoutsSkipped: skipped,
-    runsAdded: newRuns.where((r) => keptIds.contains(r.id)).length,
+    runsAdded: kept.where((r) => newIds.contains(r.id)).length,
   );
+}
+
+/// Runs from both lists, each once (the first list's copy wins), newest
+/// first, at most [max].
+List<RunRecord> joinHistory(List<RunRecord> a, List<RunRecord> b, int max) {
+  final ids = <String>{};
+  final runs = [
+    for (final r in [...a, ...b])
+      if (ids.add(r.id)) r,
+  ]..sort((x, y) => y.startedAtMs.compareTo(x.startedAtMs));
+  return runs.length > max ? runs.sublist(0, max) : runs;
 }
 
 bool _sameJson(Object? a, Object? b) {

@@ -55,6 +55,11 @@ class WorkoutController extends ChangeNotifier {
   bool _keepScreenOn = false;
   List<RunRecord> _history = const [];
 
+  /// Goes up whenever settings, workouts or history are saved, so a backup
+  /// knows there is something new.
+  int get dataVersion => _dataVersion;
+  int _dataVersion = 0;
+
   /// The run started last, to find its record when it ends.
   String? _currentRunId;
 
@@ -105,6 +110,7 @@ class WorkoutController extends ChangeNotifier {
   }
 
   void _saveHistory() {
+    _dataVersion++;
     _prefs?.setString(
       _historyKey,
       jsonEncode([for (final r in _history) r.toJson()]),
@@ -249,6 +255,7 @@ class WorkoutController extends ChangeNotifier {
     final previous = _config;
     _config = next;
     _prefs?.setString(_configKey, jsonEncode(next.toJson()));
+    _dataVersion++;
 
     // The preview follows whichever metronome (run or rest) was touched last.
     if (next.restBpm != previous.restBpm ||
@@ -362,6 +369,7 @@ class WorkoutController extends ChangeNotifier {
   }
 
   void _saveWorkouts() {
+    _dataVersion++;
     _prefs?.setString(
       _workoutsKey,
       jsonEncode([for (final w in _workouts) w.toJson()]),

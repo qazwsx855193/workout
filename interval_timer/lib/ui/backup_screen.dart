@@ -2,8 +2,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../service/cloud_backup.dart';
 import '../service/workout_controller.dart';
 import '../workout/backup.dart';
+import '../workout/run_record.dart';
 import 'controls.dart';
 import 'palette.dart';
 
@@ -60,10 +62,14 @@ class BackupScreen extends StatefulWidget {
   const BackupScreen({
     super.key,
     required this.controller,
+    this.cloud,
     this.files = const SystemBackupFiles(),
   });
 
   final WorkoutController controller;
+
+  /// Google Drive backup; the section is left out without one.
+  final CloudBackup? cloud;
   final BackupFiles files;
 
   @override
@@ -94,6 +100,35 @@ class _BackupScreenState extends State<BackupScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Asks before merging [backup] in.
+  Future<bool> _confirm(String title, String action, AppBackup backup) async {
+    if (!mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Palette.surface,
+        title: Text(title),
+        content: Text(
+          '${backup.workouts.length} 份課表、${backup.history.length} 筆紀錄\n'
+          '基本間歇的設定會換成備份裡的',
+          style: const TextStyle(color: Palette.muted, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消', style: TextStyle(color: Palette.muted)),
+          ),
+          TextButton(
+            key: const Key('confirmImport'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(action, style: const TextStyle(color: Palette.work)),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   Future<void> _export() => _run(() async {
@@ -128,37 +163,134 @@ class _BackupScreenState extends State<BackupScreen> {
       _say('不是這個 App 的備份檔');
       return;
     }
-    if (!mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Palette.surface,
-        title: const Text('匯入這個備份？'),
-        content: Text(
-          '${backup.workouts.length} 份課表、${backup.history.length} 筆紀錄\n'
-          '基本間歇的設定會換成備份裡的',
-          style: const TextStyle(color: Palette.muted, height: 1.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消', style: TextStyle(color: Palette.muted)),
-          ),
-          TextButton(
-            key: const Key('confirmImport'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('匯入', style: TextStyle(color: Palette.work)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    if (!await _confirm('匯入這個備份？', '匯入', backup)) return;
     final merge = widget.controller.importBackup(backup);
     _say(importSummary(merge));
   });
 
+  Future<void> _signIn(CloudBackup cloud) => _run(() async {
+    final AppBackup? existing;
+    try {
+      existing = await cloud.signIn();
+    } on CloudCancelled {
+      return;
+    } on CloudSignInError catch (e) {
+      debugPrint('Backup: sign-in failed: $e');
+      _say('無法登入 Google');
+      return;
+    } catch (e) {
+      debugPrint('Backup: cloud unreachable: $e');
+      _say('無法連線到雲端');
+      return;
+    }
+    if (existing == null) {
+      _say(cloud.status == CloudStatus.idle ? '已備份' : '備份失敗');
+      return;
+    }
+    if (!await _confirm('雲端有備份，加進這支手機？', '加進來', existing)) {
+      await cloud.cancelSignIn();
+      return;
+    }
+    _say(importSummary(await cloud.linkWithRestore(existing)));
+  });
+
+  Future<void> _backUpNow(CloudBackup cloud) => _run(() async {
+    try {
+      final ok = await cloud.backUp(interactive: true);
+      _say(ok ? '已備份' : '備份失敗');
+    } on CloudCancelled {
+      return;
+    }
+  });
+
+  Future<void> _restoreFromCloud(CloudBackup cloud) => _run(() async {
+    final AppBackup? backup;
+    try {
+      backup = await cloud.fetch(interactive: true);
+    } on CloudCancelled {
+      return;
+    } catch (e) {
+      debugPrint('Backup: cloud unreachable: $e');
+      _say('無法連線到雲端');
+      return;
+    }
+    if (backup == null) {
+      _say('雲端還沒有備份');
+      return;
+    }
+    if (!await _confirm('從雲端還原？', '還原', backup)) return;
+    _say(importSummary(cloud.restore(backup)));
+  });
+
+  Future<void> _signOut(CloudBackup cloud) => _run(() async {
+    await cloud.signOut();
+    _say('已登出，雲端的備份會保留');
+  });
+
+  Widget _cloudCard(CloudBackup cloud) {
+    if (!cloud.signedIn) {
+      return AppCard(
+        child: _ActionRow(
+          key: const Key('cloudSignIn'),
+          icon: Icons.cloud_outlined,
+          title: '用 Google 帳號備份',
+          subtitle: '自動備份到你的 Google 雲端硬碟',
+          onTap: _busy ? null : () => _signIn(cloud),
+        ),
+      );
+    }
+    final last = cloud.lastBackupMs;
+    final status = switch (cloud.status) {
+      CloudStatus.working => '備份中…',
+      CloudStatus.needsSignIn => '需要重新登入',
+      CloudStatus.failed => '備份失敗，有變更時會再試',
+      CloudStatus.idle => last == null ? '尚未備份' : '上次備份 ${formatRunDate(last)}',
+    };
+    final needsSignIn = cloud.status == CloudStatus.needsSignIn;
+    return AppCard(
+      child: Column(
+        children: [
+          _ActionRow(
+            key: const Key('cloudAccount'),
+            icon: needsSignIn
+                ? Icons.cloud_off_outlined
+                : Icons.cloud_done_outlined,
+            title: cloud.email!,
+            subtitle: status,
+            subtitleColor: needsSignIn || cloud.status == CloudStatus.failed
+                ? Palette.work
+                : null,
+            onTap: null,
+          ),
+          const RowDivider(),
+          _ActionRow(
+            key: const Key('cloudBackUpNow'),
+            icon: needsSignIn ? Icons.login : Icons.cloud_upload_outlined,
+            title: needsSignIn ? '重新登入' : '立即備份',
+            onTap: _busy ? null : () => _backUpNow(cloud),
+          ),
+          const RowDivider(),
+          _ActionRow(
+            key: const Key('cloudRestore'),
+            icon: Icons.cloud_download_outlined,
+            title: '從雲端還原',
+            onTap: _busy ? null : () => _restoreFromCloud(cloud),
+          ),
+          const RowDivider(),
+          _ActionRow(
+            key: const Key('cloudSignOut'),
+            icon: Icons.logout,
+            title: '登出',
+            onTap: _busy ? null : () => _signOut(cloud),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final cloud = widget.cloud;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -169,6 +301,13 @@ class _BackupScreenState extends State<BackupScreen> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
+            if (cloud != null) ...[
+              ListenableBuilder(
+                listenable: cloud,
+                builder: (context, _) => _cloudCard(cloud),
+              ),
+              const SizedBox(height: 16),
+            ],
             AppCard(
               child: Column(
                 children: [
@@ -213,13 +352,15 @@ class _ActionRow extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
+    this.subtitleColor,
     required this.onTap,
   });
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
+  final Color? subtitleColor;
   final VoidCallback? onTap;
 
   @override
@@ -243,11 +384,16 @@ class _ActionRow extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 13, color: Palette.muted),
-                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: subtitleColor ?? Palette.muted,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
