@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'service/cloud_backup.dart';
 import 'service/workout_controller.dart';
 import 'ui/palette.dart';
 import 'ui/run_screen.dart';
@@ -29,12 +30,13 @@ class IntervalTimerApp extends StatefulWidget {
 class _IntervalTimerAppState extends State<IntervalTimerApp>
     with WidgetsBindingObserver {
   final WorkoutController _controller = WorkoutController();
+  late final CloudBackup _cloud = CloudBackup(controller: _controller);
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller.init();
+    _controller.init().then((_) => _cloud.init());
   }
 
   @override
@@ -47,6 +49,7 @@ class _IntervalTimerAppState extends State<IntervalTimerApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cloud.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -66,7 +69,7 @@ class _IntervalTimerAppState extends State<IntervalTimerApp>
       home: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) => switch (_controller.mode) {
-          AppMode.setup => SetupScreen(controller: _controller),
+          AppMode.setup => SetupScreen(controller: _controller, cloud: _cloud),
           AppMode.running => RunScreen(controller: _controller),
           AppMode.done => DoneScreen(controller: _controller),
         },
