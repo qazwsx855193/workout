@@ -23,6 +23,9 @@ class AppCard extends StatelessWidget {
   );
 }
 
+/// How long a message with an undo button stays up.
+const undoDuration = Duration(seconds: 6);
+
 class RowDivider extends StatelessWidget {
   const RowDivider({super.key});
 

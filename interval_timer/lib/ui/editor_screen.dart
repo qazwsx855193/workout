@@ -449,6 +449,8 @@ class _BlockActions {
           // Float above the pinned start button.
           margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
           content: Text('已刪除「$name」'),
+          persist: false,
+          duration: undoDuration,
           action: SnackBarAction(
             label: '復原',
             onPressed: () => editBlocks((_) => snapshot),

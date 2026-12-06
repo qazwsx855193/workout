@@ -33,6 +33,8 @@ Future<bool> startWithFeedback(
     ..showSnackBar(
       SnackBar(
         key: const Key('startProblem'),
+        persist: false,
+        duration: const Duration(seconds: 5),
         margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
         content: Text(switch (problem) {
           StartProblem.locationOff => '請先開啟定位',

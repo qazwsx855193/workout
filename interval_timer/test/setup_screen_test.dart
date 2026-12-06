@@ -119,6 +119,42 @@ void main() {
     expect(controller.workouts.map((w) => w.name), ['課表 1', '課表 2']);
   });
 
+  testWidgets('messages with a button still go away on their own', (
+    tester,
+  ) async {
+    final controller = await pumpSetup(tester);
+    controller.addWorkout();
+    await tester.tap(find.byKey(const Key('tabWorkouts')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('課表 1'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('swipeDelete')));
+    await tester.pumpAndSettle();
+
+    // Undo stays up for 6 s.
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('復原'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('復原'), findsNothing);
+
+    // "Saved" with its view button, 3 s.
+    await tester.tap(find.byKey(const Key('tabBasic')));
+    await tester.pumpAndSettle();
+    final save = find.byKey(const Key('saveAsWorkout'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('saveName')));
+    await tester.pumpAndSettle();
+    expect(find.text('查看'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('查看'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('查看'), findsNothing);
+  });
+
   testWidgets('swipe right on a workout goes back to the basic page', (
     tester,
   ) async {
