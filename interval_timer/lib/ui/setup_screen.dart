@@ -61,6 +61,8 @@ class _SetupScreenState extends State<SetupScreen> {
         SnackBar(
           margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
           content: Text('已存成「${workout.name}」'),
+          persist: false,
+          duration: const Duration(seconds: 3),
           action: SnackBarAction(
             label: '查看',
             onPressed: () {
@@ -366,6 +368,8 @@ class _WorkoutsPage extends StatelessWidget {
           // Float above the pinned bottom button.
           margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
           content: Text('已刪除「${workout.name}」'),
+          persist: false,
+          duration: undoDuration,
           action: SnackBarAction(
             label: '復原',
             onPressed: () => controller.restoreWorkout(workout, index),
@@ -729,6 +733,8 @@ class _HistoryPage extends StatelessWidget {
         SnackBar(
           margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           content: const Text('已刪除紀錄'),
+          persist: false,
+          duration: undoDuration,
           action: SnackBarAction(
             label: '復原',
             onPressed: () => controller.restoreRecord(record, index),
