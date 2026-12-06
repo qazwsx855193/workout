@@ -15,8 +15,12 @@ void main() {
 
     test('fromJson clamps and tolerates garbage', () {
       expect(WorkoutConfig.fromJson('nope'), WorkoutConfig.defaults);
-      final c = WorkoutConfig.fromJson(
-          {'prepSec': -3, 'workSec': 1, 'restSec': 'x', 'sets': 500});
+      final c = WorkoutConfig.fromJson({
+        'prepSec': -3,
+        'workSec': 1,
+        'restSec': 'x',
+        'sets': 500,
+      });
       expect(c.prepSec, 0);
       expect(c.workSec, WorkoutConfig.minWorkSec);
       expect(c.restSec, WorkoutConfig.defaults.restSec);
@@ -29,8 +33,12 @@ void main() {
     });
 
     test('durations snap to the 5-second grid', () {
-      final c = WorkoutConfig.fromJson(
-          {'prepSec': 7, 'workSec': 92, 'restSec': 3599, 'sets': 4});
+      final c = WorkoutConfig.fromJson({
+        'prepSec': 7,
+        'workSec': 92,
+        'restSec': 3599,
+        'sets': 4,
+      });
       expect(c.prepSec, 5);
       expect(c.workSec, 90);
       expect(c.restSec, WorkoutConfig.maxPhaseSec);
@@ -42,9 +50,14 @@ void main() {
   group('WorkoutPlan segments', () {
     test('prep, alternating work/rest, no trailing rest', () {
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2));
-      expect(p.segments.map((s) => s.phase).toList(),
-          [Phase.prep, Phase.work, Phase.rest, Phase.work]);
+        const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2),
+      );
+      expect(p.segments.map((s) => s.phase).toList(), [
+        Phase.prep,
+        Phase.work,
+        Phase.rest,
+        Phase.work,
+      ]);
       expect(p.segments.map((s) => s.set).toList(), [0, 1, 1, 2]);
       expect(p.segments.last.endMs, p.totalMs);
       expect(p.totalMs, 90000);
@@ -52,16 +65,21 @@ void main() {
 
     test('zero prep and zero rest are skipped', () {
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 0, workSec: 30, restSec: 0, sets: 3));
-      expect(p.segments.map((s) => s.phase).toList(),
-          [Phase.work, Phase.work, Phase.work]);
+        const WorkoutConfig(prepSec: 0, workSec: 30, restSec: 0, sets: 3),
+      );
+      expect(p.segments.map((s) => s.phase).toList(), [
+        Phase.work,
+        Phase.work,
+        Phase.work,
+      ]);
     });
   });
 
   group('WorkoutPlan cues', () {
     test('3 ticks then a start signal at each boundary, finish at end', () {
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2));
+        const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2),
+      );
       expect(p.cues, const [
         Cue(7000, CueType.tick),
         Cue(8000, CueType.tick),
@@ -84,29 +102,112 @@ void main() {
 
     test('no prep: work signal plays at time zero', () {
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 0, workSec: 10, restSec: 5, sets: 1));
+        const WorkoutConfig(prepSec: 0, workSec: 10, restSec: 5, sets: 1),
+      );
       expect(p.cues.first, const Cue(0, CueType.work));
     });
 
     test('short segment only gets ticks inside itself', () {
       // 2 s prep: ticks at -1 and 0 would fall outside, only t=1s remains.
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 2, workSec: 10, restSec: 5, sets: 1));
-      expect(p.cues.where((c) => c.atMs <= 2000).toList(),
-          const [Cue(1000, CueType.tick), Cue(2000, CueType.work)]);
+        const WorkoutConfig(prepSec: 2, workSec: 10, restSec: 5, sets: 1),
+      );
+      expect(p.cues.where((c) => c.atMs <= 2000).toList(), const [
+        Cue(1000, CueType.tick),
+        Cue(2000, CueType.work),
+      ]);
     });
 
     test('cues are sorted', () {
       final p = WorkoutPlan(
-          const WorkoutConfig(prepSec: 3, workSec: 5, restSec: 2, sets: 4));
+        const WorkoutConfig(prepSec: 3, workSec: 5, restSec: 2, sets: 4),
+      );
       final times = p.cues.map((c) => c.atMs).toList();
       expect(times, [...times]..sort());
     });
   });
 
+  group('metronome', () {
+    test('config round trip and clamping', () {
+      const c = WorkoutConfig(
+        prepSec: 10,
+        workSec: 60,
+        restSec: 30,
+        sets: 2,
+        metronomeOn: true,
+        bpm: 172,
+        metronomeVolume: 40,
+      );
+      expect(WorkoutConfig.fromJson(c.toJson()), c);
+      final wild = WorkoutConfig.fromJson({
+        'metronomeOn': 'yes',
+        'bpm': 999,
+        'metronomeVolume': -5,
+      });
+      expect(wild.metronomeOn, isFalse);
+      expect(wild.bpm, WorkoutConfig.maxBpm);
+      expect(wild.metronomeVolume, 0);
+    });
+
+    test('older saved configs get metronome defaults', () {
+      final c = WorkoutConfig.fromJson({
+        'prepSec': 10,
+        'workSec': 90,
+        'restSec': 60,
+        'sets': 8,
+      });
+      expect(c.metronomeOn, isFalse);
+      expect(c.bpm, 170);
+      expect(c.metronomeVolume, 60);
+    });
+
+    test('off means no windows', () {
+      final p = WorkoutPlan(WorkoutConfig.defaults);
+      expect(p.metronomeWindows(leadInMs: 650), isEmpty);
+    });
+
+    test('plays in run phases only, after lead-in, until countdown', () {
+      // 120 bpm = 500 ms per beat; a 650 ms lead-in rounds up to 2 beats.
+      final p = WorkoutPlan(
+        const WorkoutConfig(
+          prepSec: 10,
+          workSec: 30,
+          restSec: 20,
+          sets: 2,
+          metronomeOn: true,
+          bpm: 120,
+        ),
+      );
+      expect(p.beatMs, 500);
+      expect(p.metronomeWindows(leadInMs: 650), const [
+        MetronomeWindow(11000, 37000),
+        MetronomeWindow(61000, 87000),
+      ]);
+    });
+
+    test('run phase too short for a window is skipped', () {
+      final p = WorkoutPlan(
+        const WorkoutConfig(
+          prepSec: 0,
+          workSec: 5,
+          restSec: 5,
+          sets: 1,
+          metronomeOn: true,
+          bpm: 60,
+        ),
+      );
+      // Window would be [1000, 2000): 5 s run minus 3 s countdown.
+      expect(p.metronomeWindows(leadInMs: 650), const [
+        MetronomeWindow(1000, 2000),
+      ]);
+      expect(p.metronomeWindows(leadInMs: 2500), isEmpty);
+    });
+  });
+
   group('snapshotAt', () {
     final p = WorkoutPlan(
-        const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2));
+      const WorkoutConfig(prepSec: 10, workSec: 30, restSec: 20, sets: 2),
+    );
 
     test('start is prep', () {
       final s = p.snapshotAt(0);

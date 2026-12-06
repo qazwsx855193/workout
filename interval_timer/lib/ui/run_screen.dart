@@ -130,6 +130,26 @@ class RunScreen extends StatelessWidget {
                         fontFeatures: tabular,
                       ),
                     ),
+                    if (controller.config.metronomeOn &&
+                        s.phase == Phase.work) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.music_note, size: 20, color: faint),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${controller.config.bpm} BPM',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: faint,
+                              fontFeatures: tabular,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const Spacer(flex: 3),
                     Row(
                       children: [
@@ -145,7 +165,9 @@ class RunScreen extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 textStyle: const TextStyle(
-                                    fontSize: 20, fontWeight: FontWeight.w700),
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                               child: const Text('結束'),
                             ),
@@ -166,15 +188,19 @@ class RunScreen extends StatelessWidget {
                               ),
                               label: Text(paused ? '繼續' : '暫停'),
                               style: FilledButton.styleFrom(
-                                backgroundColor:
-                                    paused ? phaseColor : Palette.onPhase,
-                                foregroundColor:
-                                    paused ? Palette.onPhase : phaseColor,
+                                backgroundColor: paused
+                                    ? phaseColor
+                                    : Palette.onPhase,
+                                foregroundColor: paused
+                                    ? Palette.onPhase
+                                    : phaseColor,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 textStyle: const TextStyle(
-                                    fontSize: 22, fontWeight: FontWeight.w800),
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
@@ -264,7 +290,9 @@ class DoneScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       textStyle: const TextStyle(
-                          fontSize: 20, fontWeight: FontWeight.w700),
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     child: const Text('返回'),
                   ),

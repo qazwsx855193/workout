@@ -28,71 +28,84 @@ class SetupScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    '間歇跑',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1,
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text(
+                            '間歇跑',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _Card(
+                          child: Column(
+                            children: [
+                              _SettingRow(
+                                label: phaseLabel(Phase.prep),
+                                color: Palette.prep,
+                                value: c.prepSec,
+                                isTime: true,
+                                min: 0,
+                                max: WorkoutConfig.maxPrepSec,
+                                step: 5,
+                                onChanged: (v) =>
+                                    update(c.copyWith(prepSec: v)),
+                              ),
+                              const _RowDivider(),
+                              _SettingRow(
+                                label: phaseLabel(Phase.work),
+                                color: Palette.work,
+                                value: c.workSec,
+                                isTime: true,
+                                min: WorkoutConfig.minWorkSec,
+                                max: WorkoutConfig.maxPhaseSec,
+                                step: 5,
+                                onChanged: (v) =>
+                                    update(c.copyWith(workSec: v)),
+                              ),
+                              const _RowDivider(),
+                              _SettingRow(
+                                label: phaseLabel(Phase.rest),
+                                color: Palette.rest,
+                                value: c.restSec,
+                                isTime: true,
+                                min: 0,
+                                max: WorkoutConfig.maxPhaseSec,
+                                step: 5,
+                                onChanged: (v) =>
+                                    update(c.copyWith(restSec: v)),
+                              ),
+                              const _RowDivider(),
+                              _SettingRow(
+                                label: '組數',
+                                value: c.sets,
+                                isTime: false,
+                                min: WorkoutConfig.minSets,
+                                max: WorkoutConfig.maxSets,
+                                step: 1,
+                                onChanged: (v) => update(c.copyWith(sets: v)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: _TotalSummary(config: c),
+                        ),
+                        _MetronomeCard(controller: controller),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                Container(
-                  decoration: BoxDecoration(
-                    color: Palette.surface,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    children: [
-                      _SettingRow(
-                        label: phaseLabel(Phase.prep),
-                        color: Palette.prep,
-                        value: c.prepSec,
-                        isTime: true,
-                        min: 0,
-                        max: WorkoutConfig.maxPrepSec,
-                        step: 5,
-                        onChanged: (v) => update(c.copyWith(prepSec: v)),
-                      ),
-                      const _RowDivider(),
-                      _SettingRow(
-                        label: phaseLabel(Phase.work),
-                        color: Palette.work,
-                        value: c.workSec,
-                        isTime: true,
-                        min: WorkoutConfig.minWorkSec,
-                        max: WorkoutConfig.maxPhaseSec,
-                        step: 5,
-                        onChanged: (v) => update(c.copyWith(workSec: v)),
-                      ),
-                      const _RowDivider(),
-                      _SettingRow(
-                        label: phaseLabel(Phase.rest),
-                        color: Palette.rest,
-                        value: c.restSec,
-                        isTime: true,
-                        min: 0,
-                        max: WorkoutConfig.maxPhaseSec,
-                        step: 5,
-                        onChanged: (v) => update(c.copyWith(restSec: v)),
-                      ),
-                      const _RowDivider(),
-                      _SettingRow(
-                        label: '組數',
-                        value: c.sets,
-                        isTime: false,
-                        min: WorkoutConfig.minSets,
-                        max: WorkoutConfig.maxSets,
-                        step: 1,
-                        onChanged: (v) => update(c.copyWith(sets: v)),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(child: _TotalSummary(config: c)),
+                const SizedBox(height: 16),
                 SizedBox(
                   height: 64,
                   child: FilledButton(
@@ -121,17 +134,131 @@ class SetupScreen extends StatelessWidget {
   }
 }
 
+class _Card extends StatelessWidget {
+  const _Card({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Palette.surface,
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: child,
+  );
+}
+
+class _MetronomeCard extends StatelessWidget {
+  const _MetronomeCard({required this.controller});
+
+  final WorkoutController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller.config;
+    final previewing = controller.previewing;
+    void update(WorkoutConfig next) => controller.updateConfig(next);
+
+    return _Card(
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+        alignment: Alignment.topCenter,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.music_note, size: 20, color: Palette.muted),
+                  const SizedBox(width: 10),
+                  const Text(
+                    '節拍器',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
+                  const Spacer(),
+                  Switch(
+                    key: const Key('metronomeSwitch'),
+                    value: c.metronomeOn,
+                    activeTrackColor: Palette.work,
+                    onChanged: (v) => update(c.copyWith(metronomeOn: v)),
+                  ),
+                ],
+              ),
+            ),
+            if (c.metronomeOn) ...[
+              const _RowDivider(),
+              _SettingRow(
+                label: 'BPM',
+                value: c.bpm,
+                isTime: false,
+                min: WorkoutConfig.minBpm,
+                max: WorkoutConfig.maxBpm,
+                step: 1,
+                onChanged: (v) => update(c.copyWith(bpm: v)),
+              ),
+              const _RowDivider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 12, 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.volume_down, color: Palette.muted),
+                    Expanded(
+                      child: Slider(
+                        key: const Key('metronomeVolume'),
+                        value: c.metronomeVolume.toDouble(),
+                        min: 0,
+                        max: 100,
+                        divisions: 20,
+                        activeColor: Palette.text,
+                        inactiveColor: Palette.surfaceHigh,
+                        onChanged: (v) =>
+                            update(c.copyWith(metronomeVolume: v.round())),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton.icon(
+                      key: const Key('metronomePreview'),
+                      onPressed: controller.togglePreview,
+                      icon: Icon(previewing ? Icons.stop : Icons.play_arrow),
+                      label: Text(previewing ? '停止' : '試聽'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: previewing
+                            ? Palette.work
+                            : Palette.surfaceHigh,
+                        foregroundColor: previewing
+                            ? Palette.onPhase
+                            : Palette.text,
+                        minimumSize: const Size(96, 48),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _RowDivider extends StatelessWidget {
   const _RowDivider();
 
   @override
   Widget build(BuildContext context) => const Divider(
-        height: 1,
-        thickness: 1,
-        indent: 20,
-        endIndent: 20,
-        color: Palette.divider,
-      );
+    height: 1,
+    thickness: 1,
+    indent: 20,
+    endIndent: 20,
+    color: Palette.divider,
+  );
 }
 
 class _TotalSummary extends StatelessWidget {
@@ -149,6 +276,7 @@ class _TotalSummary extends StatelessWidget {
         '休息 ${formatDuration(c.restSec)} × ${c.sets - 1}',
     ];
     return Column(
+      mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         const Text(
@@ -166,7 +294,7 @@ class _TotalSummary extends StatelessWidget {
             formatDuration(c.totalSec),
             key: const Key('total'),
             style: const TextStyle(
-              fontSize: 88,
+              fontSize: 76,
               fontWeight: FontWeight.w800,
               height: 1.1,
               fontFeatures: tabular,
@@ -385,7 +513,9 @@ Future<int?> _showPickerSheet(
                   backgroundColor: Palette.surfaceHigh,
                   foregroundColor: Palette.text,
                   textStyle: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w700),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 child: const Text('完成'),
               ),
@@ -398,7 +528,12 @@ Future<int?> _showPickerSheet(
 }
 
 Future<int?> _showTimePicker(
-    BuildContext context, String title, int value, int min, int max) {
+  BuildContext context,
+  String title,
+  int value,
+  int min,
+  int max,
+) {
   return _showPickerSheet(
     context,
     title,
@@ -407,7 +542,8 @@ Future<int?> _showTimePicker(
       secondInterval: WorkoutConfig.secondStep,
       // The picker asserts the initial value sits on its interval grid.
       initialTimerDuration: Duration(
-          seconds: value - value % WorkoutConfig.secondStep),
+        seconds: value - value % WorkoutConfig.secondStep,
+      ),
       onTimerDurationChanged: (d) => onChanged(d.inSeconds),
     ),
     value,
@@ -415,18 +551,20 @@ Future<int?> _showTimePicker(
 }
 
 Future<int?> _showNumberPicker(
-    BuildContext context, String title, int value, int min, int max) {
+  BuildContext context,
+  String title,
+  int value,
+  int min,
+  int max,
+) {
   return _showPickerSheet(
     context,
     title,
     (onChanged) => CupertinoPicker(
       itemExtent: 40,
-      scrollController:
-          FixedExtentScrollController(initialItem: value - min),
+      scrollController: FixedExtentScrollController(initialItem: value - min),
       onSelectedItemChanged: (i) => onChanged(min + i),
-      children: [
-        for (var n = min; n <= max; n++) Center(child: Text('$n')),
-      ],
+      children: [for (var n = min; n <= max; n++) Center(child: Text('$n'))],
     ),
     value,
   );

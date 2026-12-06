@@ -6,7 +6,9 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../workout/workout_plan.dart';
 import 'cue_player.dart';
+import 'metronome_player.dart';
 import 'protocol.dart';
+import 'tones.dart';
 
 @pragma('vm:entry-point')
 void startWorkoutCallback() {
@@ -26,8 +28,10 @@ class WorkoutTaskHandler extends TaskHandler {
   static const _stopAfterFinish = Duration(seconds: 3);
 
   final CuePlayer _cues = CuePlayer();
+  final MetronomePlayer _metronome = MetronomePlayer(fileTag: 'run');
   final WorkoutClock _clock = WorkoutClock();
   late WorkoutPlan _plan;
+  List<MetronomeWindow> _metronomeWindows = const [];
   Timer? _ticker;
   int _nextCue = 0;
   bool _finished = false;
@@ -46,6 +50,19 @@ class WorkoutTaskHandler extends TaskHandler {
       await _cues.init();
     } catch (e) {
       debugPrint('WorkoutTaskHandler: audio init failed: $e');
+    }
+
+    final config = _plan.config;
+    if (config.metronomeOn) {
+      try {
+        await _metronome.load(config.bpm);
+        await _metronome.setVolumePercent(config.metronomeVolume);
+        _metronomeWindows = _plan.metronomeWindows(
+          leadInMs: cueDurationMs(CueType.work),
+        );
+      } catch (e) {
+        debugPrint('WorkoutTaskHandler: metronome init failed: $e');
+      }
     }
 
     final savedClock = state['clock'];
@@ -85,6 +102,7 @@ class WorkoutTaskHandler extends TaskHandler {
         }
       }
     }
+    _updateMetronome(elapsed);
 
     final snapshot = _plan.snapshotAt(elapsed, paused: !_clock.isRunning);
     _publish(snapshot);
@@ -99,9 +117,31 @@ class WorkoutTaskHandler extends TaskHandler {
     }
   }
 
+  /// Plays the metronome while inside a run window and stops it otherwise
+  /// (rest, countdown, pause). Starting mid-window seeks into the loop so
+  /// beats stay on the grid anchored at the window start.
+  void _updateMetronome(int elapsed) {
+    if (_metronomeWindows.isEmpty) return;
+    MetronomeWindow? active;
+    if (_clock.isRunning) {
+      for (final w in _metronomeWindows) {
+        if (elapsed >= w.startMs && elapsed < w.endMs) {
+          active = w;
+          break;
+        }
+      }
+    }
+    if (active != null && !_metronome.playing) {
+      unawaited(_metronome.start(phaseMs: elapsed - active.startMs));
+    } else if (active == null && _metronome.playing) {
+      unawaited(_metronome.stop());
+    }
+  }
+
   void _publish(WorkoutSnapshot s, {bool force = false}) {
     // Only push when something visible changed: the shown second or status.
-    final key = '${s.status.name}:${s.segmentRemainingSec}:${s.phase.name}:${s.set}';
+    final key =
+        '${s.status.name}:${s.segmentRemainingSec}:${s.phase.name}:${s.set}';
     if (!force && key == _lastSentKey) return;
     _lastSentKey = key;
 
@@ -136,6 +176,7 @@ class WorkoutTaskHandler extends TaskHandler {
   Future<void> _stop() async {
     _finished = true;
     _ticker?.cancel();
+    await _metronome.stop();
     await FlutterForegroundTask.removeData(key: workoutStateKey);
     FlutterForegroundTask.sendDataToMain({'type': TaskMessage.stopped});
     await FlutterForegroundTask.stopService();
@@ -152,8 +193,10 @@ class WorkoutTaskHandler extends TaskHandler {
       case TaskCommand.stop:
         _stop();
       case TaskCommand.sync:
-        _publish(_plan.snapshotAt(_clock.elapsedMs, paused: !_clock.isRunning),
-            force: true);
+        _publish(
+          _plan.snapshotAt(_clock.elapsedMs, paused: !_clock.isRunning),
+          force: true,
+        );
     }
   }
 
@@ -175,11 +218,14 @@ class WorkoutTaskHandler extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _ticker?.cancel();
+    await _metronome.dispose();
     await _cues.dispose();
   }
 
   Future<Map<String, Object?>?> _readState() async {
-    final raw = await FlutterForegroundTask.getData<String>(key: workoutStateKey);
+    final raw = await FlutterForegroundTask.getData<String>(
+      key: workoutStateKey,
+    );
     if (raw == null) return null;
     try {
       final decoded = jsonDecode(raw);
@@ -190,10 +236,10 @@ class WorkoutTaskHandler extends TaskHandler {
   }
 
   Future<void> _saveState() => FlutterForegroundTask.saveData(
-        key: workoutStateKey,
-        value: jsonEncode({
-          'config': _plan.config.toJson(),
-          'clock': _clock.toJson(),
-        }),
-      );
+    key: workoutStateKey,
+    value: jsonEncode({
+      'config': _plan.config.toJson(),
+      'clock': _clock.toJson(),
+    }),
+  );
 }

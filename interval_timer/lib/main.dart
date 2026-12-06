@@ -7,8 +7,11 @@ import 'ui/palette.dart';
 import 'ui/run_screen.dart';
 import 'ui/setup_screen.dart';
 
-const _zhTW =
-    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW');
+const _zhTW = Locale.fromSubtags(
+  languageCode: 'zh',
+  scriptCode: 'Hant',
+  countryCode: 'TW',
+);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,6 +40,8 @@ class _IntervalTimerAppState extends State<IntervalTimerApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _controller.syncWithService();
+    // The settings preview shouldn't keep ticking once the app is left.
+    if (state == AppLifecycleState.paused) _controller.stopPreview();
   }
 
   @override

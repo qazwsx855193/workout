@@ -26,8 +26,8 @@ const Map<CueType, List<ToneBurst>> cueTones = {
   ],
 };
 
-int cueDurationMs(CueType type) => cueTones[type]!
-    .fold(0, (sum, b) => sum + b.durationMs + b.gapAfterMs);
+int cueDurationMs(CueType type) =>
+    cueTones[type]!.fold(0, (sum, b) => sum + b.durationMs + b.gapAfterMs);
 
 /// Renders tone bursts as a 16-bit mono PCM WAV file.
 Uint8List renderWav(List<ToneBurst> bursts, {int sampleRate = 44100}) {
@@ -52,7 +52,53 @@ Uint8List renderWav(List<ToneBurst> bursts, {int sampleRate = 44100}) {
     }
     samples.addAll(List.filled(sampleRate * burst.gapAfterMs ~/ 1000, 0));
   }
+  return encodeWav(samples, sampleRate);
+}
 
+/// Target length of the metronome loop; several beats so the loop restart
+/// happens rarely.
+const _metronomeLoopTargetMs = 4000;
+
+/// Number of samples in one metronome beat at [bpm].
+int metronomeBeatSamples(int bpm, {int sampleRate = 44100}) =>
+    (sampleRate * 60 / bpm).round();
+
+/// Renders a seamless loop of whole beats at [bpm]: a soft, quickly
+/// decaying wood-block "tok" at the start of each beat, then silence.
+({Uint8List wav, Duration duration}) renderMetronomeLoop(
+  int bpm, {
+  int sampleRate = 44100,
+}) {
+  const frequencyHz = 800.0;
+  const clickMs = 50;
+  const decayTauMs = 12.0;
+  const attackSamples = 44; // ~1 ms, avoids a hard click
+  const amplitude = 0.8;
+
+  final beatSamples = metronomeBeatSamples(bpm, sampleRate: sampleRate);
+  final beats = math.max(1, (_metronomeLoopTargetMs * bpm / 60000).ceil());
+  final clickSamples = math.min(sampleRate * clickMs ~/ 1000, beatSamples);
+
+  final click = List<int>.generate(clickSamples, (i) {
+    final t = i / sampleRate;
+    var env = math.exp(-t * 1000 / decayTauMs);
+    if (i < attackSamples) env *= i / attackSamples;
+    final v = math.sin(2 * math.pi * frequencyHz * t) * env * amplitude;
+    return (v * 32767).round().clamp(-32768, 32767);
+  });
+
+  final samples = List<int>.filled(beats * beatSamples, 0);
+  for (var b = 0; b < beats; b++) {
+    samples.setRange(b * beatSamples, b * beatSamples + clickSamples, click);
+  }
+  return (
+    wav: encodeWav(samples, sampleRate),
+    duration: Duration(microseconds: samples.length * 1000000 ~/ sampleRate),
+  );
+}
+
+/// Encodes 16-bit mono PCM samples as a WAV file.
+Uint8List encodeWav(List<int> samples, int sampleRate) {
   final dataLength = samples.length * 2;
   final bytes = ByteData(44 + dataLength);
   void ascii(int offset, String s) {

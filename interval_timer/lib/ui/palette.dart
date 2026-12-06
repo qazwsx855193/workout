@@ -16,10 +16,10 @@ abstract final class Palette {
   static const rest = Color(0xFF3DA9FC);
 
   static Color phase(Phase p) => switch (p) {
-        Phase.prep => prep,
-        Phase.work => work,
-        Phase.rest => rest,
-      };
+    Phase.prep => prep,
+    Phase.work => work,
+    Phase.rest => rest,
+  };
 }
 
 const tabular = [FontFeature.tabularFigures()];

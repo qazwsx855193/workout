@@ -6,6 +6,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../workout/workout_plan.dart';
+import 'metronome_player.dart';
 import 'protocol.dart';
 import 'workout_task_handler.dart';
 
@@ -24,10 +25,15 @@ class WorkoutController extends ChangeNotifier {
   WorkoutSnapshot? _snapshot;
   bool _starting = false;
 
+  MetronomePlayer? _preview;
+  bool _previewing = false;
+  Timer? _previewReload;
+
   WorkoutConfig get config => _config;
   AppMode get mode => _mode;
   WorkoutSnapshot? get snapshot => _snapshot;
   bool get starting => _starting;
+  bool get previewing => _previewing;
 
   Future<void> init() async {
     _initService();
@@ -87,15 +93,60 @@ class WorkoutController extends ChangeNotifier {
   void updateConfig(WorkoutConfig value) {
     final next = value.clamped();
     if (next == _config) return;
+    final previous = _config;
     _config = next;
     _prefs?.setString(_configKey, jsonEncode(next.toJson()));
+
+    if (_previewing) {
+      if (!next.metronomeOn) {
+        unawaited(stopPreview());
+      } else {
+        if (next.metronomeVolume != previous.metronomeVolume) {
+          unawaited(_preview?.setVolumePercent(next.metronomeVolume));
+        }
+        if (next.bpm != previous.bpm) {
+          // Debounced: holding +/- changes the BPM many times a second.
+          _previewReload?.cancel();
+          _previewReload = Timer(const Duration(milliseconds: 250), () {
+            if (_previewing) unawaited(_preview?.load(_config.bpm));
+          });
+        }
+      }
+    }
     notifyListeners();
+  }
+
+  /// Plays the metronome on the settings screen at the current BPM and
+  /// volume. Like the workout metronome, it never ducks music.
+  Future<void> togglePreview() async {
+    if (_previewing) return stopPreview();
+    _previewing = true;
+    notifyListeners();
+    final preview = _preview ??= MetronomePlayer(fileTag: 'preview');
+    try {
+      await preview.load(_config.bpm);
+      await preview.setVolumePercent(_config.metronomeVolume);
+      if (_previewing) await preview.start();
+    } catch (e) {
+      debugPrint('WorkoutController: preview failed: $e');
+      _previewing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> stopPreview() async {
+    _previewReload?.cancel();
+    if (!_previewing) return;
+    _previewing = false;
+    notifyListeners();
+    await _preview?.stop();
   }
 
   Future<void> start() async {
     if (_starting || _mode == AppMode.running) return;
     _starting = true;
     notifyListeners();
+    await stopPreview();
     try {
       await _requestPermissions();
       await FlutterForegroundTask.saveData(
@@ -186,6 +237,8 @@ class WorkoutController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _previewReload?.cancel();
+    unawaited(_preview?.dispose());
     FlutterForegroundTask.removeTaskDataCallback(_onTaskData);
     super.dispose();
   }
