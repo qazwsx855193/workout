@@ -1,0 +1,7 @@
+# Copy to key.properties (not committed) and point it at the release keystore.
+# Releases must always be signed with the same key, or installed copies
+# can't be updated.
+storeFile=/path/to/release.keystore
+storePassword=
+keyAlias=
+keyPassword=
