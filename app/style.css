@@ -1,0 +1,14 @@
+:root { color-scheme: dark; }
+body {
+  margin: 0;
+  background: #0e0f11;
+  color: #f2f3f5;
+  font: 17px/1.7 system-ui, -apple-system, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+main { max-width: 640px; margin: 0 auto; padding: 48px 20px 64px; }
+h1 { font-size: 30px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 32px 0 6px; }
+p, li { color: #c9ccd2; }
+.muted { color: #8b9099; font-size: 15px; }
+a { color: #ff7a5c; }
+ul { padding-left: 22px; }
