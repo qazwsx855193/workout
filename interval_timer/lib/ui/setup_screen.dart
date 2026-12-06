@@ -8,6 +8,7 @@ import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
 import 'palette.dart';
+import 'start_feedback.dart';
 import 'swipe_action.dart';
 
 /// Home: the basic interval on the first page, saved workouts one swipe to
@@ -347,7 +348,11 @@ class _WorkoutsPage extends StatelessWidget {
                         workout: workouts[i],
                         canStart: !controller.starting,
                         onOpen: () => _open(context, workouts[i].id),
-                        onStart: () => controller.startWorkout(workouts[i]),
+                        onStart: () => startWorkoutWithFeedback(
+                          ScaffoldMessenger.of(context),
+                          controller,
+                          workouts[i],
+                        ),
                       ),
                     ),
                   ),
@@ -407,9 +412,7 @@ class _WorkoutTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      w.canRun
-                          ? '${formatDuration(w.totalSec)}・${w.stepCount} 段'
-                          : '尚未完成',
+                      w.canRun ? '${w.totalText}・${w.stepCount} 段' : '尚未完成',
                       style: const TextStyle(
                         fontSize: 14,
                         color: Palette.muted,

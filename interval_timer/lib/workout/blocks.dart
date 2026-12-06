@@ -42,11 +42,13 @@ sealed class Block {
         final p = Phase.values.asNameMap()[json['p']];
         final s = json['s'];
         final b = json['b'];
+        final m = json['m'];
         if (p == null || p == Phase.prep || s is! int) return null;
         return StepBlock(
           id: id,
           phase: p,
           sec: s,
+          meters: m is int ? m : null,
           bpm: b is int ? b : null,
         ).clamped();
       case 'repeat':
@@ -74,31 +76,64 @@ class StepBlock extends Block {
     required String id,
     required this.phase,
     required this.sec,
+    this.meters,
     this.bpm,
   }) : super(id);
 
-  factory StepBlock.create(Phase phase, int sec, {int? bpm}) =>
-      StepBlock(id: newBlockId(), phase: phase, sec: sec, bpm: bpm).clamped();
+  factory StepBlock.create(Phase phase, int sec, {int? bpm, int? meters}) =>
+      StepBlock(
+        id: newBlockId(),
+        phase: phase,
+        sec: sec,
+        meters: meters,
+        bpm: bpm,
+      ).clamped();
+
+  /// Distance used when a step of [phase] is switched to distance.
+  static int defaultMetersFor(Phase phase) => switch (phase) {
+    Phase.warmup => 2000,
+    Phase.cooldown => 1000,
+    Phase.rest => 200,
+    _ => 400,
+  };
 
   /// One of warm-up, run, rest, cool-down (never prep).
   final Phase phase;
+
+  /// Length when timed. Kept while the step is a distance step, so switching
+  /// back restores it.
   final int sec;
+
+  /// Set for a distance step: the step ends after this many metres.
+  final int? meters;
+
+  bool get isDistance => meters != null;
 
   /// Metronome tempo; null means the metronome is off for this step.
   final int? bpm;
 
-  StepBlock copyWith({Phase? phase, int? sec, int? Function()? bpm}) =>
-      StepBlock(
-        id: id,
-        phase: phase ?? this.phase,
-        sec: sec ?? this.sec,
-        bpm: bpm != null ? bpm() : this.bpm,
-      ).clamped();
+  StepBlock copyWith({
+    Phase? phase,
+    int? sec,
+    int? Function()? meters,
+    int? Function()? bpm,
+  }) => StepBlock(
+    id: id,
+    phase: phase ?? this.phase,
+    sec: sec ?? this.sec,
+    meters: meters != null ? meters() : this.meters,
+    bpm: bpm != null ? bpm() : this.bpm,
+  ).clamped();
 
   StepBlock clamped() => StepBlock(
     id: id,
     phase: phase == Phase.prep ? Phase.work : phase,
     sec: Limits.snap(sec).clamp(Limits.minStepSec, Limits.maxStepSec),
+    meters: meters == null
+        ? null
+        : Limits.snapDistance(
+            meters!,
+          ).clamp(Limits.minDistanceM, Limits.maxDistanceM),
     bpm: bpm?.clamp(Limits.minBpm, Limits.maxBpm),
   );
 
@@ -108,6 +143,7 @@ class StepBlock extends Block {
     'id': id,
     'p': phase.name,
     's': sec,
+    if (meters != null) 'm': meters,
     if (bpm != null) 'b': bpm,
   };
 }
@@ -217,7 +253,8 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
           out.add(
             PlannedStep(
               phase: block.phase,
-              durationSec: block.sec,
+              durationSec: block.isDistance ? 0 : block.sec,
+              distanceM: block.meters,
               bpm: block.bpm,
               label: positionLabel(positions),
             ),
@@ -250,6 +287,7 @@ class CustomWorkout {
     required this.name,
     required this.prepSec,
     required this.blocks,
+    this.distanceCue = DistanceCue.seconds,
   });
 
   /// A sensible starting point for a new workout.
@@ -277,40 +315,71 @@ class CustomWorkout {
   final int prepSec;
   final List<Block> blocks;
 
+  /// How distance steps count down; only matters when [hasDistance].
+  final DistanceCue distanceCue;
+
   bool get canRun =>
       blocks.isNotEmpty &&
       isWithinStepLimit(blocks) &&
       flattenBlocks(blocks).isNotEmpty;
 
+  /// Prep plus every timed step; distance steps are not included.
   int get totalSec {
     if (!isWithinStepLimit(blocks)) return 0;
     return prepSec + flattenBlocks(blocks).fold(0, (t, s) => t + s.durationSec);
   }
 
+  int get totalDistanceM {
+    if (!isWithinStepLimit(blocks)) return 0;
+    return flattenBlocks(blocks).fold(0, (t, s) => t + (s.distanceM ?? 0));
+  }
+
+  bool get hasDistance {
+    bool any(List<Block> list) => list.any(
+      (b) => switch (b) {
+        StepBlock() => b.isDistance,
+        RepeatBlock() => b.count > 0 && any(b.children),
+      },
+    );
+    return any(blocks);
+  }
+
+  /// "24:10" for timed workouts, "3.2 km + 12:00" with distance steps.
+  String get totalText {
+    if (!hasDistance) return formatDuration(totalSec);
+    final distance = formatDistance(totalDistanceM);
+    return totalSec > 0 ? '$distance + ${formatDuration(totalSec)}' : distance;
+  }
+
   int get stepCount =>
       isWithinStepLimit(blocks) ? flattenBlocks(blocks).length : 0;
 
-  CustomWorkout copyWith({String? name, int? prepSec, List<Block>? blocks}) =>
-      CustomWorkout(
-        id: id,
-        name: name ?? this.name,
-        prepSec: Limits.snap(
-          prepSec ?? this.prepSec,
-        ).clamp(0, Limits.maxPrepSec),
-        blocks: blocks ?? this.blocks,
-      );
+  CustomWorkout copyWith({
+    String? name,
+    int? prepSec,
+    List<Block>? blocks,
+    DistanceCue? distanceCue,
+  }) => CustomWorkout(
+    id: id,
+    name: name ?? this.name,
+    prepSec: Limits.snap(prepSec ?? this.prepSec).clamp(0, Limits.maxPrepSec),
+    blocks: blocks ?? this.blocks,
+    distanceCue: distanceCue ?? this.distanceCue,
+  );
 
   WorkoutProgram toProgram({required int metronomeVolume}) => WorkoutProgram(
     name: name,
     prepSec: prepSec,
     steps: flattenBlocks(blocks),
     metronomeVolume: metronomeVolume,
+    distanceCue: distanceCue,
   );
 
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'prepSec': prepSec,
+    'distanceCue': distanceCue.name,
     'blocks': [for (final b in blocks) b.toJson()],
   };
 
@@ -334,6 +403,9 @@ class CustomWorkout {
           : '課表',
       prepSec: Limits.snap(prep is int ? prep : 10).clamp(0, Limits.maxPrepSec),
       blocks: blocks,
+      distanceCue:
+          DistanceCue.values.asNameMap()[json['distanceCue']] ??
+          DistanceCue.seconds,
     );
   }
 }

@@ -41,6 +41,7 @@ dependencies:
   path_provider: ^2.1.6
   flutter_localizations:
     sdk: flutter
+  geolocator: ^14.1.2
 
 dev_dependencies:
   flutter_test:

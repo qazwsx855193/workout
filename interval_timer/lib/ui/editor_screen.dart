@@ -8,6 +8,7 @@ import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_sheets.dart';
 import 'palette.dart';
+import 'start_feedback.dart';
 import 'swipe_action.dart';
 
 /// Edits one saved workout. Every change is saved immediately.
@@ -105,10 +106,16 @@ class _Editor extends StatelessWidget {
     controller.deleteWorkout(workout.id);
   }
 
-  void _start(BuildContext context) {
-    // The run screen replaces the home route, so leave the editor first.
-    Navigator.of(context).popUntil((r) => r.isFirst);
-    controller.startWorkout(workout);
+  Future<void> _start(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final started = await startWorkoutWithFeedback(
+      messenger,
+      controller,
+      workout,
+    );
+    // The run screen replaces the home route underneath; leave the editor.
+    if (started) navigator.popUntil((r) => r.isFirst);
   }
 
   @override
@@ -186,21 +193,24 @@ class _Editor extends StatelessWidget {
                               child: withinLimit
                                   ? Column(
                                       children: [
-                                        const Text(
-                                          '總時間',
+                                        Text(
+                                          workout.hasDistance ? '總量' : '總時間',
                                           style: TextStyle(
                                             fontSize: 14,
                                             color: Palette.muted,
                                             letterSpacing: 2,
                                           ),
                                         ),
-                                        Text(
-                                          formatDuration(workout.totalSec),
-                                          key: const Key('editorTotal'),
-                                          style: const TextStyle(
-                                            fontSize: 48,
-                                            fontWeight: FontWeight.w800,
-                                            fontFeatures: tabular,
+                                        FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            workout.totalText,
+                                            key: const Key('editorTotal'),
+                                            style: const TextStyle(
+                                              fontSize: 48,
+                                              fontWeight: FontWeight.w800,
+                                              fontFeatures: tabular,
+                                            ),
                                           ),
                                         ),
                                         Text(
@@ -222,6 +232,14 @@ class _Editor extends StatelessWidget {
                                       ),
                                     ),
                             ),
+                            if (workout.hasDistance) ...[
+                              const RowDivider(),
+                              _DistanceCueRow(
+                                value: workout.distanceCue,
+                                onChanged: (v) =>
+                                    _save(workout.copyWith(distanceCue: v)),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -492,7 +510,9 @@ class _StepTile extends StatelessWidget {
                 const SizedBox(width: 12),
               ],
               Text(
-                formatDuration(step.sec),
+                step.isDistance
+                    ? formatDistance(step.meters!)
+                    : formatDuration(step.sec),
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
@@ -696,6 +716,47 @@ class _AddBar extends StatelessWidget {
           style: style,
         ),
       ],
+    );
+  }
+}
+
+/// How distance steps count down: predicted last seconds or fixed metres.
+class _DistanceCueRow extends StatelessWidget {
+  const _DistanceCueRow({required this.value, required this.onChanged});
+
+  final DistanceCue value;
+  final ValueChanged<DistanceCue> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              '距離段倒數',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          SegmentedButton<DistanceCue>(
+            key: const Key('distanceCue'),
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(value: DistanceCue.seconds, label: Text('最後 3 秒')),
+              ButtonSegment(
+                value: DistanceCue.meters,
+                label: Text('30/20/10 m'),
+              ),
+            ],
+            selected: {value},
+            onSelectionChanged: (s) => onChanged(s.first),
+          ),
+        ],
+      ),
     );
   }
 }
