@@ -1,0 +1,662 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../service/protocol.dart';
+import '../service/workout_controller.dart';
+import '../workout/blocks.dart';
+import '../workout/workout_plan.dart';
+import 'controls.dart';
+import 'editor_sheets.dart';
+import 'palette.dart';
+
+/// Edits one saved workout. Every change is saved immediately.
+class WorkoutEditorScreen extends StatelessWidget {
+  const WorkoutEditorScreen({
+    super.key,
+    required this.controller,
+    required this.workoutId,
+  });
+
+  final WorkoutController controller;
+  final String workoutId;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final w = controller.workoutById(workoutId);
+        if (w == null) return const Scaffold();
+        return _Editor(controller: controller, workout: w);
+      },
+    );
+  }
+}
+
+class _Editor extends StatelessWidget {
+  const _Editor({required this.controller, required this.workout});
+
+  final WorkoutController controller;
+  final CustomWorkout workout;
+
+  void _save(CustomWorkout next) => controller.updateWorkout(next);
+
+  /// Applies [edit] to the latest saved blocks, not this build's copy, so
+  /// edits from a sheet opened earlier never overwrite newer changes.
+  void _editBlocks(List<Block> Function(List<Block>) edit) {
+    final latest = controller.workoutById(workout.id);
+    if (latest == null) return;
+    _save(latest.copyWith(blocks: edit(latest.blocks)));
+  }
+
+  Future<void> _rename(BuildContext context) async {
+    final field = TextEditingController(text: workout.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Palette.surface,
+        title: const Text('課表名稱'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          maxLength: CustomWorkout.maxNameLength,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (v) => Navigator.of(context).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消', style: TextStyle(color: Palette.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(field.text),
+            child: const Text('儲存'),
+          ),
+        ],
+      ),
+    );
+    field.dispose();
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isNotEmpty) _save(workout.copyWith(name: trimmed));
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Palette.surface,
+        title: Text('刪除「${workout.name}」？'),
+        content: const Text('刪除後無法復原。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消', style: TextStyle(color: Palette.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('刪除', style: TextStyle(color: Palette.work)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    Navigator.of(context).pop();
+    controller.deleteWorkout(workout.id);
+  }
+
+  void _start(BuildContext context) {
+    // The run screen replaces the home route, so leave the editor first.
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    controller.startWorkout(workout);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final withinLimit = isWithinStepLimit(workout.blocks);
+    final canRun = workout.canRun;
+    final actions = _BlockActions(context: context, editBlocks: _editBlocks);
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Palette.background,
+          surfaceTintColor: Colors.transparent,
+          title: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _rename(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      workout.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.edit, size: 18, color: Palette.muted),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            PopupMenuButton<String>(
+              key: const Key('workoutMenu'),
+              onSelected: (v) {
+                if (v == 'delete') _delete(context);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'delete', child: Text('刪除課表')),
+              ],
+            ),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ListView(
+                    children: [
+                      AppCard(
+                        child: Column(
+                          children: [
+                            SettingRow(
+                              label: phaseLabel(Phase.prep),
+                              color: Palette.prep,
+                              value: workout.prepSec,
+                              isTime: true,
+                              min: 0,
+                              max: Limits.maxPrepSec,
+                              step: Limits.secondStep,
+                              onChanged: (v) =>
+                                  _save(workout.copyWith(prepSec: v)),
+                            ),
+                            const RowDivider(),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              child: withinLimit
+                                  ? Column(
+                                      children: [
+                                        const Text(
+                                          '總時間',
+                                          style: TextStyle(
+                                            fontSize: 14,
+                                            color: Palette.muted,
+                                            letterSpacing: 2,
+                                          ),
+                                        ),
+                                        Text(
+                                          formatDuration(workout.totalSec),
+                                          key: const Key('editorTotal'),
+                                          style: const TextStyle(
+                                            fontSize: 48,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures: tabular,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${workout.stepCount} 段',
+                                          style: const TextStyle(
+                                            fontSize: 14,
+                                            color: Palette.muted,
+                                          ),
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      '超過 ${Limits.maxSteps} 段上限',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        color: Palette.work,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (workout.blocks.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Text(
+                            '加入一段開始編排',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Palette.muted),
+                          ),
+                        )
+                      else
+                        _BlockList(
+                          blocks: workout.blocks,
+                          parentPath: const [],
+                          depth: 0,
+                          actions: actions,
+                        ),
+                      _AddBar(parentPath: const [], depth: 0, actions: actions),
+                      const SizedBox(height: 24),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 64,
+                  child: FilledButton(
+                    key: const Key('editorStart'),
+                    onPressed: canRun && !controller.starting
+                        ? () => _start(context)
+                        : null,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Palette.work,
+                      foregroundColor: Palette.onPhase,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4,
+                      ),
+                    ),
+                    child: const Text('開始'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tree operations shared by every row of the editor.
+class _BlockActions {
+  _BlockActions({required this.context, required this.editBlocks});
+
+  final BuildContext context;
+  final void Function(List<Block> Function(List<Block>)) editBlocks;
+
+  void addStep(List<int> parentPath) {
+    final step = StepBlock.create(Phase.work, 90, bpm: Limits.defaultBpm);
+    editBlocks((b) => appendBlock(b, parentPath, step));
+  }
+
+  void addRepeat(List<int> parentPath) {
+    editBlocks(
+      (b) => appendBlock(
+        b,
+        parentPath,
+        RepeatBlock.create(
+          count: 4,
+          children: [
+            StepBlock.create(Phase.work, 90, bpm: Limits.defaultBpm),
+            StepBlock.create(Phase.rest, 60),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void addPyramid(List<int> parentPath) {
+    showPyramidSheet(
+      context,
+      onInsert: (steps) =>
+          editBlocks((b) => appendBlocks(b, parentPath, steps)),
+    );
+  }
+
+  void editStep(List<int> path, StepBlock step) {
+    showStepSheet(
+      context,
+      step: step,
+      onChanged: (next) => editBlocks((b) => replaceBlock(b, path, next)),
+      onDelete: () => remove(path),
+    );
+  }
+
+  void replace(List<int> path, Block block) =>
+      editBlocks((b) => replaceBlock(b, path, block));
+
+  void remove(List<int> path) => editBlocks((b) => removeBlock(b, path));
+
+  void duplicate(List<int> path) => editBlocks((b) => duplicateBlock(b, path));
+
+  void reorder(List<int> parentPath, int oldIndex, int newIndex) =>
+      editBlocks((b) => reorderBlock(b, parentPath, oldIndex, newIndex));
+}
+
+class _BlockList extends StatelessWidget {
+  const _BlockList({
+    required this.blocks,
+    required this.parentPath,
+    required this.depth,
+    required this.actions,
+  });
+
+  final List<Block> blocks;
+  final List<int> parentPath;
+  final int depth;
+  final _BlockActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    return ReorderableListView(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      onReorder: (o, n) => actions.reorder(parentPath, o, n),
+      proxyDecorator: (child, _, _) => Material(
+        color: Colors.transparent,
+        elevation: 6,
+        borderRadius: BorderRadius.circular(14),
+        child: child,
+      ),
+      children: [
+        for (var i = 0; i < blocks.length; i++)
+          Padding(
+            key: ValueKey(blocks[i].id),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: switch (blocks[i]) {
+              final StepBlock s => _StepTile(
+                step: s,
+                index: i,
+                path: [...parentPath, i],
+                actions: actions,
+              ),
+              final RepeatBlock r => _RepeatTile(
+                repeat: r,
+                index: i,
+                path: [...parentPath, i],
+                depth: depth,
+                actions: actions,
+              ),
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _DragHandle extends StatelessWidget {
+  const _DragHandle({required this.index});
+
+  final int index;
+
+  @override
+  Widget build(BuildContext context) => ReorderableDragStartListener(
+    index: index,
+    child: const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: Icon(Icons.drag_handle, color: Palette.muted),
+    ),
+  );
+}
+
+class _StepTile extends StatelessWidget {
+  const _StepTile({
+    required this.step,
+    required this.index,
+    required this.path,
+    required this.actions,
+  });
+
+  final StepBlock step;
+  final int index;
+  final List<int> path;
+  final _BlockActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Palette.phase(step.phase);
+    return Material(
+      color: Palette.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => actions.editStep(path, step),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 0, 6),
+          child: Row(
+            children: [
+              Container(
+                width: 6,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(
+                phaseLabel(step.phase),
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              if (step.bpm != null) ...[
+                const Icon(Icons.music_note, size: 16, color: Palette.muted),
+                Text(
+                  '${step.bpm}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: Palette.muted,
+                    fontFeatures: tabular,
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Text(
+                formatDuration(step.sec),
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: tabular,
+                ),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: Palette.muted),
+                onSelected: (v) => switch (v) {
+                  'duplicate' => actions.duplicate(path),
+                  'delete' => actions.remove(path),
+                  _ => null,
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'duplicate', child: Text('複製')),
+                  PopupMenuItem(value: 'delete', child: Text('刪除')),
+                ],
+              ),
+              _DragHandle(index: index),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RepeatTile extends StatelessWidget {
+  const _RepeatTile({
+    required this.repeat,
+    required this.index,
+    required this.path,
+    required this.depth,
+    required this.actions,
+  });
+
+  final RepeatBlock repeat;
+  final int index;
+  final List<int> path;
+  final int depth;
+  final _BlockActions actions;
+
+  Future<void> _pickCount(BuildContext context) async {
+    final n = await showNumberPickerSheet(
+      context,
+      '重複次數',
+      repeat.count,
+      minRepeatCount,
+      maxRepeatCount,
+    );
+    if (n != null) actions.replace(path, repeat.copyWith(count: n));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Palette.surface.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Palette.divider, width: 1.5),
+      ),
+      padding: const EdgeInsets.fromLTRB(10, 4, 0, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.repeat, color: Palette.muted, size: 20),
+              const SizedBox(width: 6),
+              const Text(
+                '重複',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              RepeatButton(
+                icon: Icons.remove,
+                enabled: repeat.count > minRepeatCount,
+                onStep: () => actions.replace(
+                  path,
+                  repeat.copyWith(count: repeat.count - 1),
+                ),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _pickCount(context),
+                child: SizedBox(
+                  width: 56,
+                  height: 44,
+                  child: Center(
+                    child: Text(
+                      '× ${repeat.count}',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: tabular,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              RepeatButton(
+                icon: Icons.add,
+                enabled: repeat.count < maxRepeatCount,
+                onStep: () => actions.replace(
+                  path,
+                  repeat.copyWith(count: repeat.count + 1),
+                ),
+              ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: Palette.muted),
+                onSelected: (v) => switch (v) {
+                  'skip' => actions.replace(
+                    path,
+                    repeat.copyWith(skipLastRest: !repeat.skipLastRest),
+                  ),
+                  'duplicate' => actions.duplicate(path),
+                  'delete' => actions.remove(path),
+                  _ => null,
+                },
+                itemBuilder: (_) => [
+                  CheckedPopupMenuItem(
+                    value: 'skip',
+                    checked: repeat.skipLastRest,
+                    child: const Text('最後一次不休息'),
+                  ),
+                  const PopupMenuItem(value: 'duplicate', child: Text('複製')),
+                  const PopupMenuItem(value: 'delete', child: Text('刪除')),
+                ],
+              ),
+              _DragHandle(index: index),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: repeat.children.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      '還沒有內容',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Palette.muted),
+                    ),
+                  )
+                : _BlockList(
+                    blocks: repeat.children,
+                    parentPath: path,
+                    depth: depth + 1,
+                    actions: actions,
+                  ),
+          ),
+          _AddBar(parentPath: path, depth: depth + 1, actions: actions),
+        ],
+      ),
+    );
+  }
+}
+
+class _AddBar extends StatelessWidget {
+  const _AddBar({
+    required this.parentPath,
+    required this.depth,
+    required this.actions,
+  });
+
+  final List<int> parentPath;
+  final int depth;
+  final _BlockActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextButton.styleFrom(
+      foregroundColor: Palette.text,
+      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    );
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 4,
+      children: [
+        TextButton.icon(
+          onPressed: () => actions.addStep(parentPath),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('單段'),
+          style: style,
+        ),
+        if (depth < maxRepeatDepth)
+          TextButton.icon(
+            onPressed: () => actions.addRepeat(parentPath),
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('重複'),
+            style: style,
+          ),
+        TextButton.icon(
+          onPressed: () => actions.addPyramid(parentPath),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('金字塔'),
+          style: style,
+        ),
+      ],
+    );
+  }
+}

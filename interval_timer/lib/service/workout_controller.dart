@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../workout/blocks.dart';
 import '../workout/workout_plan.dart';
 import 'metronome_player.dart';
 import 'protocol.dart';
@@ -16,13 +17,20 @@ enum AppMode { setup, running, done }
 /// foreground service, and mirrors the snapshots it sends back.
 class WorkoutController extends ChangeNotifier {
   static const _configKey = 'config';
+  static const _workoutsKey = 'workouts';
+  static const _runningNameKey = 'running_name';
   static const _askedBatteryKey = 'asked_battery_optimization';
   static const _serviceId = 4210;
 
+  /// Cap on saved workouts, to keep the stored list bounded.
+  static const maxWorkouts = 50;
+
   SharedPreferences? _prefs;
   WorkoutConfig _config = WorkoutConfig.defaults;
+  List<CustomWorkout> _workouts = const [];
   AppMode _mode = AppMode.setup;
   WorkoutSnapshot? _snapshot;
+  String _runningName = '';
   bool _starting = false;
 
   MetronomePlayer? _preview;
@@ -30,6 +38,8 @@ class WorkoutController extends ChangeNotifier {
   Timer? _previewReload;
 
   WorkoutConfig get config => _config;
+  List<CustomWorkout> get workouts => _workouts;
+  String get runningName => _runningName;
   AppMode get mode => _mode;
   WorkoutSnapshot? get snapshot => _snapshot;
   bool get starting => _starting;
@@ -46,6 +56,18 @@ class WorkoutController extends ChangeNotifier {
         _config = WorkoutConfig.fromJson(jsonDecode(raw));
       } catch (_) {}
     }
+    final rawWorkouts = _prefs!.getString(_workoutsKey);
+    if (rawWorkouts != null) {
+      try {
+        final list = jsonDecode(rawWorkouts);
+        if (list is List) {
+          _workouts = [
+            for (final w in list.take(maxWorkouts)) ?CustomWorkout.fromJson(w),
+          ];
+        }
+      } catch (_) {}
+    }
+    _runningName = _prefs!.getString(_runningNameKey) ?? '';
     await syncWithService();
     notifyListeners();
   }
@@ -116,6 +138,48 @@ class WorkoutController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get canAddWorkout => _workouts.length < maxWorkouts;
+
+  /// Creates a starter workout with a unique default name and saves it.
+  CustomWorkout addWorkout() {
+    final names = {for (final w in _workouts) w.name};
+    var n = _workouts.length + 1;
+    while (names.contains('課表 $n')) {
+      n++;
+    }
+    final workout = CustomWorkout.starter(name: '課表 $n');
+    _workouts = [..._workouts, workout];
+    _saveWorkouts();
+    return workout;
+  }
+
+  void updateWorkout(CustomWorkout workout) {
+    final i = _workouts.indexWhere((w) => w.id == workout.id);
+    if (i < 0) return;
+    _workouts = [..._workouts]..[i] = workout;
+    _saveWorkouts();
+  }
+
+  void deleteWorkout(String id) {
+    _workouts = _workouts.where((w) => w.id != id).toList();
+    _saveWorkouts();
+  }
+
+  CustomWorkout? workoutById(String id) {
+    for (final w in _workouts) {
+      if (w.id == id) return w;
+    }
+    return null;
+  }
+
+  void _saveWorkouts() {
+    _prefs?.setString(
+      _workoutsKey,
+      jsonEncode([for (final w in _workouts) w.toJson()]),
+    );
+    notifyListeners();
+  }
+
   /// Plays the metronome on the settings screen at the current BPM and
   /// volume. Like the workout metronome, it never ducks music.
   Future<void> togglePreview() async {
@@ -142,7 +206,18 @@ class WorkoutController extends ChangeNotifier {
     await _preview?.stop();
   }
 
-  Future<void> start() async {
+  /// Starts the home screen's basic interval.
+  Future<void> start() => _startProgram(basicIntervalProgram(_config));
+
+  /// Starts a saved custom workout.
+  Future<void> startWorkout(CustomWorkout workout) async {
+    if (!workout.canRun) return;
+    await _startProgram(
+      workout.toProgram(metronomeVolume: _config.metronomeVolume),
+    );
+  }
+
+  Future<void> _startProgram(WorkoutProgram program) async {
     if (_starting || _mode == AppMode.running) return;
     _starting = true;
     notifyListeners();
@@ -151,9 +226,11 @@ class WorkoutController extends ChangeNotifier {
       await _requestPermissions();
       await FlutterForegroundTask.saveData(
         key: workoutStateKey,
-        value: jsonEncode({'config': _config.toJson(), 'clock': null}),
+        value: jsonEncode({'program': program.toJson(), 'clock': null}),
       );
-      final plan = WorkoutPlan(_config);
+      _runningName = program.name;
+      await _prefs?.setString(_runningNameKey, program.name);
+      final plan = WorkoutPlan(program);
       _snapshot = plan.snapshotAt(0);
       final result = await FlutterForegroundTask.startService(
         serviceId: _serviceId,

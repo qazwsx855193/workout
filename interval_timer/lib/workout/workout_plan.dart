@@ -1,18 +1,18 @@
-/// Pure-Dart workout model: configuration, timeline, audio cues and
-/// snapshots. No Flutter or plugin imports, so it runs in any isolate and in
-/// plain unit tests.
+/// Pure-Dart workout engine: programs, timeline, audio cues, metronome
+/// windows and snapshots. No Flutter or plugin imports, so it runs in any
+/// isolate and in plain unit tests.
 library;
 
-enum Phase { prep, work, rest }
+enum Phase { prep, warmup, work, rest, cooldown }
 
 enum CueType {
   /// Short countdown beep in the last 3 seconds before a phase change.
   tick,
 
-  /// A work (run) phase starts.
+  /// A run phase starts (high tone).
   work,
 
-  /// A rest phase starts.
+  /// Any other phase starts: rest, warm-up, cool-down (low tone).
   rest,
 
   /// The whole workout is finished.
@@ -21,6 +21,25 @@ enum CueType {
 
 enum RunStatus { running, paused, finished }
 
+/// Shared limits for durations and metronome settings.
+abstract final class Limits {
+  /// Every duration is a multiple of this many seconds.
+  static const secondStep = 5;
+  static const maxPrepSec = 10 * 60;
+  static const minStepSec = 5;
+  static const maxStepSec = 59 * 60 + 55;
+  static const minBpm = 60;
+  static const maxBpm = 240;
+  static const defaultBpm = 170;
+
+  /// Upper bound on flattened steps, so nested repeats can't explode.
+  static const maxSteps = 1000;
+
+  static int snap(int sec) =>
+      ((sec + secondStep ~/ 2) ~/ secondStep) * secondStep;
+}
+
+/// The quick "basic interval" settings on the home screen.
 class WorkoutConfig {
   const WorkoutConfig({
     required this.prepSec,
@@ -28,7 +47,7 @@ class WorkoutConfig {
     required this.restSec,
     required this.sets,
     this.metronomeOn = false,
-    this.bpm = 170,
+    this.bpm = Limits.defaultBpm,
     this.metronomeVolume = 60,
   });
 
@@ -39,14 +58,12 @@ class WorkoutConfig {
     sets: 8,
   );
 
-  static const minBpm = 60;
-  static const maxBpm = 240;
-
-  /// Every phase duration is a multiple of this many seconds.
-  static const secondStep = 5;
-  static const maxPrepSec = 10 * 60;
-  static const minWorkSec = 5;
-  static const maxPhaseSec = 59 * 60 + 55;
+  static const minBpm = Limits.minBpm;
+  static const maxBpm = Limits.maxBpm;
+  static const secondStep = Limits.secondStep;
+  static const maxPrepSec = Limits.maxPrepSec;
+  static const minWorkSec = Limits.minStepSec;
+  static const maxPhaseSec = Limits.maxStepSec;
   static const minSets = 1;
   static const maxSets = 99;
 
@@ -59,7 +76,8 @@ class WorkoutConfig {
   final bool metronomeOn;
   final int bpm;
 
-  /// Metronome loudness, 0-100. Scales only the metronome's own output.
+  /// Metronome loudness, 0-100, shared by every workout. Scales only the
+  /// metronome's own output.
   final int metronomeVolume;
 
   /// Total duration. The rest after the final set is skipped.
@@ -85,14 +103,12 @@ class WorkoutConfig {
     ).clamped();
   }
 
-  /// Snaps durations to the [secondStep] grid and clamps every value into
-  /// range.
+  /// Snaps durations to the 5-second grid and clamps every value into range.
   WorkoutConfig clamped() {
-    int snap(int sec) => ((sec + secondStep ~/ 2) ~/ secondStep) * secondStep;
     return WorkoutConfig(
-      prepSec: snap(prepSec).clamp(0, maxPrepSec),
-      workSec: snap(workSec).clamp(minWorkSec, maxPhaseSec),
-      restSec: snap(restSec).clamp(0, maxPhaseSec),
+      prepSec: Limits.snap(prepSec).clamp(0, maxPrepSec),
+      workSec: Limits.snap(workSec).clamp(minWorkSec, maxPhaseSec),
+      restSec: Limits.snap(restSec).clamp(0, maxPhaseSec),
       sets: sets.clamp(minSets, maxSets),
       metronomeOn: metronomeOn,
       bpm: bpm.clamp(minBpm, maxBpm),
@@ -154,42 +170,133 @@ class WorkoutConfig {
   );
 }
 
-/// A time span in which the metronome plays, with its beat grid anchored at
-/// [startMs].
+/// One step of a flattened program.
+class PlannedStep {
+  const PlannedStep({
+    required this.phase,
+    required this.durationSec,
+    this.bpm,
+    this.label = '',
+  });
+
+  final Phase phase;
+  final int durationSec;
+
+  /// Metronome tempo for this step; null when the metronome is off.
+  final int? bpm;
+
+  /// Position inside repeats, e.g. "第 2 / 3 輪・第 3 / 4 組"; empty outside.
+  final String label;
+
+  Map<String, Object?> toJson() => {
+    'p': phase.name,
+    's': durationSec,
+    if (bpm != null) 'b': bpm,
+    if (label.isNotEmpty) 'l': label,
+  };
+
+  static PlannedStep? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final p = json['p'];
+    final s = json['s'];
+    final b = json['b'];
+    final l = json['l'];
+    if (p is! String || s is! int) return null;
+    final phase = Phase.values.asNameMap()[p];
+    if (phase == null || phase == Phase.prep) return null;
+    return PlannedStep(
+      phase: phase,
+      durationSec: s.clamp(1, Limits.maxStepSec),
+      bpm: b is int ? b.clamp(Limits.minBpm, Limits.maxBpm) : null,
+      label: l is String ? l : '',
+    );
+  }
+}
+
+/// Everything the workout service needs to run one workout.
+class WorkoutProgram {
+  const WorkoutProgram({
+    required this.name,
+    required this.prepSec,
+    required this.steps,
+    this.metronomeVolume = 60,
+  });
+
+  final String name;
+  final int prepSec;
+  final List<PlannedStep> steps;
+  final int metronomeVolume;
+
+  int get totalSec => prepSec + steps.fold(0, (t, s) => t + s.durationSec);
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'prepSec': prepSec,
+    'volume': metronomeVolume,
+    'steps': [for (final s in steps) s.toJson()],
+  };
+
+  /// Parses untrusted stored data. Returns null when nothing runnable is
+  /// left; values are clamped and the step count is capped.
+  static WorkoutProgram? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final rawSteps = json['steps'];
+    if (rawSteps is! List) return null;
+    final steps = <PlannedStep>[];
+    for (final raw in rawSteps.take(Limits.maxSteps)) {
+      final step = PlannedStep.fromJson(raw);
+      if (step != null) steps.add(step);
+    }
+    if (steps.isEmpty) return null;
+    final name = json['name'];
+    final prep = json['prepSec'];
+    final volume = json['volume'];
+    return WorkoutProgram(
+      name: name is String ? name : '',
+      prepSec: prep is int ? prep.clamp(0, Limits.maxPrepSec) : 0,
+      steps: steps,
+      metronomeVolume: volume is int ? volume.clamp(0, 100) : 60,
+    );
+  }
+}
+
+/// A time span in which the metronome plays at [bpm], with its beat grid
+/// anchored at [startMs].
 class MetronomeWindow {
-  const MetronomeWindow(this.startMs, this.endMs);
+  const MetronomeWindow(this.startMs, this.endMs, this.bpm);
 
   final int startMs;
   final int endMs;
+  final int bpm;
 
   @override
-  String toString() => 'MetronomeWindow($startMs, $endMs)';
+  String toString() => 'MetronomeWindow($startMs, $endMs, $bpm)';
 
   @override
   bool operator ==(Object other) =>
       other is MetronomeWindow &&
       other.startMs == startMs &&
-      other.endMs == endMs;
+      other.endMs == endMs &&
+      other.bpm == bpm;
 
   @override
-  int get hashCode => Object.hash(startMs, endMs);
+  int get hashCode => Object.hash(startMs, endMs, bpm);
 }
 
 class Segment {
   const Segment({
     required this.phase,
-    required this.set,
     required this.startMs,
     required this.durationMs,
+    this.bpm,
+    this.label = '',
   });
 
   final Phase phase;
-
-  /// 1-based set number; 0 for the prep phase. A rest belongs to the set it
-  /// follows.
-  final int set;
   final int startMs;
   final int durationMs;
+  final int? bpm;
+  final String label;
 
   int get endMs => startMs + durationMs;
 }
@@ -215,8 +322,8 @@ class WorkoutSnapshot {
   const WorkoutSnapshot({
     required this.status,
     required this.phase,
-    required this.set,
-    required this.sets,
+    required this.label,
+    required this.bpm,
     required this.segmentRemainingMs,
     required this.segmentDurationMs,
     required this.totalRemainingMs,
@@ -227,8 +334,8 @@ class WorkoutSnapshot {
 
   final RunStatus status;
   final Phase phase;
-  final int set;
-  final int sets;
+  final String label;
+  final int? bpm;
   final int segmentRemainingMs;
   final int segmentDurationMs;
   final int totalRemainingMs;
@@ -247,24 +354,11 @@ class WorkoutSnapshot {
       segmentDurationMs == 0 ? 1 : 1 - segmentRemainingMs / segmentDurationMs;
   double get totalProgress => totalMs == 0 ? 1 : 1 - totalRemainingMs / totalMs;
 
-  WorkoutSnapshot withStatus(RunStatus value) => WorkoutSnapshot(
-    status: value,
-    phase: phase,
-    set: set,
-    sets: sets,
-    segmentRemainingMs: segmentRemainingMs,
-    segmentDurationMs: segmentDurationMs,
-    totalRemainingMs: totalRemainingMs,
-    totalMs: totalMs,
-    nextPhase: nextPhase,
-    nextDurationMs: nextDurationMs,
-  );
-
   Map<String, Object?> toJson() => {
     'status': status.name,
     'phase': phase.name,
-    'set': set,
-    'sets': sets,
+    'label': label,
+    'bpm': bpm,
     'segmentRemainingMs': segmentRemainingMs,
     'segmentDurationMs': segmentDurationMs,
     'totalRemainingMs': totalRemainingMs,
@@ -280,8 +374,8 @@ class WorkoutSnapshot {
       return WorkoutSnapshot(
         status: RunStatus.values.byName(json['status'] as String),
         phase: Phase.values.byName(json['phase'] as String),
-        set: json['set'] as int,
-        sets: json['sets'] as int,
+        label: json['label'] as String,
+        bpm: json['bpm'] as int?,
         segmentRemainingMs: json['segmentRemainingMs'] as int,
         segmentDurationMs: json['segmentDurationMs'] as int,
         totalRemainingMs: json['totalRemainingMs'] as int,
@@ -296,39 +390,46 @@ class WorkoutSnapshot {
 }
 
 class WorkoutPlan {
-  WorkoutPlan(this.config)
-    : segments = _buildSegments(config),
-      totalMs = config.totalSec * 1000 {
+  WorkoutPlan(this.program) : segments = _buildSegments(program) {
+    totalMs = segments.isEmpty ? 0 : segments.last.endMs;
     cues = _buildCues(segments, totalMs);
   }
 
   static const countdownBeeps = 3;
 
-  final WorkoutConfig config;
+  final WorkoutProgram program;
   final List<Segment> segments;
-  final int totalMs;
+  late final int totalMs;
 
   /// Sorted by time.
   late final List<Cue> cues;
 
-  static List<Segment> _buildSegments(WorkoutConfig c) {
+  static List<Segment> _buildSegments(WorkoutProgram p) {
     final result = <Segment>[];
     var t = 0;
-    void add(Phase phase, int set, int sec) {
+    void add(Phase phase, int sec, {int? bpm, String label = ''}) {
       if (sec <= 0) return;
       result.add(
-        Segment(phase: phase, set: set, startMs: t, durationMs: sec * 1000),
+        Segment(
+          phase: phase,
+          startMs: t,
+          durationMs: sec * 1000,
+          bpm: bpm,
+          label: label,
+        ),
       );
       t += sec * 1000;
     }
 
-    add(Phase.prep, 0, c.prepSec);
-    for (var s = 1; s <= c.sets; s++) {
-      add(Phase.work, s, c.workSec);
-      if (s < c.sets) add(Phase.rest, s, c.restSec);
+    add(Phase.prep, p.prepSec);
+    for (final s in p.steps.take(Limits.maxSteps)) {
+      add(s.phase, s.durationSec, bpm: s.bpm, label: s.label);
     }
     return result;
   }
+
+  static CueType startCueFor(Phase p) =>
+      p == Phase.work ? CueType.work : CueType.rest;
 
   static List<Cue> _buildCues(List<Segment> segments, int totalMs) {
     final result = <Cue>[];
@@ -342,38 +443,39 @@ class WorkoutPlan {
       }
     }
 
-    CueType startCue(Phase p) => p == Phase.rest ? CueType.rest : CueType.work;
-
     if (segments.isEmpty) return result;
     if (segments.first.phase != Phase.prep) {
-      result.add(Cue(0, startCue(segments.first.phase)));
+      result.add(Cue(0, startCueFor(segments.first.phase)));
     }
     for (var i = 1; i < segments.length; i++) {
       countdownTo(segments[i].startMs, segments[i - 1].startMs);
-      result.add(Cue(segments[i].startMs, startCue(segments[i].phase)));
+      result.add(Cue(segments[i].startMs, startCueFor(segments[i].phase)));
     }
     countdownTo(totalMs, segments.last.startMs);
     result.add(Cue(totalMs, CueType.finish));
     return result;
   }
 
-  /// Milliseconds per metronome beat.
-  double get beatMs => 60000 / config.bpm;
+  /// Distinct tempos used anywhere in the workout.
+  Set<int> get bpms => {
+    for (final s in segments)
+      if (s.bpm != null) s.bpm!,
+  };
 
-  /// When the metronome plays: inside each run phase, from the first beat
-  /// after the start signal ([leadInMs] long) until the phase ends. It keeps
-  /// going through the 3-2-1 countdown, which the user asked for. Empty when
-  /// the metronome is off or a run phase is shorter than the lead-in.
+  /// When the metronome plays: inside each step that has a tempo, from the
+  /// first beat after the start signal ([leadInMs] long) until the step ends,
+  /// right through the 3-2-1 countdown (the user asked for that).
   List<MetronomeWindow> metronomeWindows({required int leadInMs}) {
-    if (!config.metronomeOn) return const [];
-    final beat = beatMs;
-    final leadBeats = (leadInMs / beat).ceil();
     final result = <MetronomeWindow>[];
     for (final seg in segments) {
-      if (seg.phase != Phase.work) continue;
+      final bpm = seg.bpm;
+      if (bpm == null) continue;
+      final beat = 60000 / bpm;
+      final leadBeats = (leadInMs / beat).ceil();
       final start = seg.startMs + (leadBeats * beat).round();
-      final end = seg.endMs;
-      if (end > start) result.add(MetronomeWindow(start, end));
+      if (seg.endMs > start) {
+        result.add(MetronomeWindow(start, seg.endMs, bpm));
+      }
     }
     return result;
   }
@@ -397,8 +499,8 @@ class WorkoutPlan {
           ? RunStatus.finished
           : (paused ? RunStatus.paused : RunStatus.running),
       phase: seg.phase,
-      set: seg.set,
-      sets: config.sets,
+      label: seg.label,
+      bpm: seg.bpm,
       segmentRemainingMs: (seg.endMs - clampedMs).clamp(0, seg.durationMs),
       segmentDurationMs: seg.durationMs,
       totalRemainingMs: totalMs - clampedMs,

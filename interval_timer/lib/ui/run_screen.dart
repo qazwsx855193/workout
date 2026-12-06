@@ -67,16 +67,20 @@ class RunScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          s.phase == Phase.prep ? '' : setLabel(s),
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: fg,
-                            fontFeatures: tabular,
+                        Expanded(
+                          child: Text(
+                            s.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: fg,
+                              fontFeatures: tabular,
+                            ),
                           ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: 12),
                         Text(
                           '全程剩 ${formatDuration(s.totalRemainingSec)}',
                           style: TextStyle(
@@ -130,8 +134,7 @@ class RunScreen extends StatelessWidget {
                         fontFeatures: tabular,
                       ),
                     ),
-                    if (controller.config.metronomeOn &&
-                        s.phase == Phase.work) ...[
+                    if (s.bpm != null) ...[
                       const SizedBox(height: 12),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -139,7 +142,7 @@ class RunScreen extends StatelessWidget {
                           Icon(Icons.music_note, size: 20, color: faint),
                           const SizedBox(width: 4),
                           Text(
-                            '${controller.config.bpm} BPM',
+                            '${s.bpm} BPM',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w600,
@@ -269,7 +272,11 @@ class DoneScreen extends StatelessWidget {
                 ),
                 if (s != null)
                   Text(
-                    '${s.sets} 組・${formatDuration(s.totalMs ~/ 1000)}',
+                    [
+                      if (controller.runningName.isNotEmpty)
+                        controller.runningName,
+                      formatDuration(s.totalMs ~/ 1000),
+                    ].join('・'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 24,

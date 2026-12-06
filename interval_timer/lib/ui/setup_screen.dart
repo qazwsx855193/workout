@@ -1,12 +1,12 @@
-import 'dart:async';
-
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../service/protocol.dart';
 import '../service/workout_controller.dart';
 import '../workout/workout_plan.dart';
+import '../workout/blocks.dart';
+import 'controls.dart';
+import 'editor_screen.dart';
 import 'palette.dart';
 
 class SetupScreen extends StatelessWidget {
@@ -44,11 +44,11 @@ class SetupScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        _Card(
+                        const _SectionTitle(basicIntervalName),
+                        AppCard(
                           child: Column(
                             children: [
-                              _SettingRow(
+                              SettingRow(
                                 label: phaseLabel(Phase.prep),
                                 color: Palette.prep,
                                 value: c.prepSec,
@@ -59,8 +59,8 @@ class SetupScreen extends StatelessWidget {
                                 onChanged: (v) =>
                                     update(c.copyWith(prepSec: v)),
                               ),
-                              const _RowDivider(),
-                              _SettingRow(
+                              const RowDivider(),
+                              SettingRow(
                                 label: phaseLabel(Phase.work),
                                 color: Palette.work,
                                 value: c.workSec,
@@ -71,8 +71,8 @@ class SetupScreen extends StatelessWidget {
                                 onChanged: (v) =>
                                     update(c.copyWith(workSec: v)),
                               ),
-                              const _RowDivider(),
-                              _SettingRow(
+                              const RowDivider(),
+                              SettingRow(
                                 label: phaseLabel(Phase.rest),
                                 color: Palette.rest,
                                 value: c.restSec,
@@ -83,8 +83,8 @@ class SetupScreen extends StatelessWidget {
                                 onChanged: (v) =>
                                     update(c.copyWith(restSec: v)),
                               ),
-                              const _RowDivider(),
-                              _SettingRow(
+                              const RowDivider(),
+                              SettingRow(
                                 label: '組數',
                                 value: c.sets,
                                 isTime: false,
@@ -101,6 +101,7 @@ class SetupScreen extends StatelessWidget {
                           child: _TotalSummary(config: c),
                         ),
                         _MetronomeCard(controller: controller),
+                        _MyWorkouts(controller: controller),
                       ],
                     ),
                   ),
@@ -134,21 +135,6 @@ class SetupScreen extends StatelessWidget {
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Palette.surface,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: child,
-  );
-}
-
 class _MetronomeCard extends StatelessWidget {
   const _MetronomeCard({required this.controller});
 
@@ -160,7 +146,7 @@ class _MetronomeCard extends StatelessWidget {
     final previewing = controller.previewing;
     void update(WorkoutConfig next) => controller.updateConfig(next);
 
-    return _Card(
+    return AppCard(
       child: AnimatedSize(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
@@ -188,8 +174,8 @@ class _MetronomeCard extends StatelessWidget {
               ),
             ),
             if (c.metronomeOn) ...[
-              const _RowDivider(),
-              _SettingRow(
+              const RowDivider(),
+              SettingRow(
                 label: 'BPM',
                 value: c.bpm,
                 isTime: false,
@@ -198,7 +184,7 @@ class _MetronomeCard extends StatelessWidget {
                 step: 1,
                 onChanged: (v) => update(c.copyWith(bpm: v)),
               ),
-              const _RowDivider(),
+              const RowDivider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 12, 10),
                 child: Row(
@@ -246,19 +232,6 @@ class _MetronomeCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _RowDivider extends StatelessWidget {
-  const _RowDivider();
-
-  @override
-  Widget build(BuildContext context) => const Divider(
-    height: 1,
-    thickness: 1,
-    indent: 20,
-    endIndent: 20,
-    color: Palette.divider,
-  );
 }
 
 class _TotalSummary extends StatelessWidget {
@@ -316,256 +289,139 @@ class _TotalSummary extends StatelessWidget {
   }
 }
 
-class _SettingRow extends StatelessWidget {
-  const _SettingRow({
-    required this.label,
-    this.color,
-    required this.value,
-    required this.isTime,
-    required this.min,
-    required this.max,
-    required this.step,
-    required this.onChanged,
-  });
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text, {this.trailing});
 
-  final String label;
-  final Color? color;
-  final int value;
-  final bool isTime;
-  final int min;
-  final int max;
-  final int step;
-  final ValueChanged<int> onChanged;
+  final String text;
+  final Widget? trailing;
 
-  void _bump(int direction) =>
-      onChanged((value + direction * step).clamp(min, max));
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 8, 0, 8),
+    child: Row(
+      children: [
+        Text(
+          text,
+          style: const TextStyle(
+            fontSize: 15,
+            color: Palette.muted,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1,
+          ),
+        ),
+        const Spacer(),
+        ?trailing,
+      ],
+    ),
+  );
+}
 
-  Future<void> _pick(BuildContext context) async {
-    final sheet = isTime
-        ? _showTimePicker(context, label, value, min, max)
-        : _showNumberPicker(context, label, value, min, max);
-    final picked = await sheet;
-    if (picked != null) onChanged(picked.clamp(min, max));
+/// Saved custom workouts: tap to edit, play to start.
+class _MyWorkouts extends StatelessWidget {
+  const _MyWorkouts({required this.controller});
+
+  final WorkoutController controller;
+
+  void _open(BuildContext context, String id) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorkoutEditorScreen(controller: controller, workoutId: id),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final workouts = controller.workouts;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(width: 8),
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: color ?? Palette.muted,
-              shape: BoxShape.circle,
+          _SectionTitle(
+            '我的課表',
+            trailing: TextButton.icon(
+              key: const Key('addWorkout'),
+              onPressed: controller.canAddWorkout
+                  ? () => _open(context, controller.addWorkout().id)
+                  : null,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('新增'),
+              style: TextButton.styleFrom(foregroundColor: Palette.text),
             ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          const Spacer(),
-          _RepeatButton(
-            icon: Icons.remove,
-            enabled: value > min,
-            onStep: () => _bump(-1),
-          ),
-          InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _pick(context),
-            child: SizedBox(
-              width: 96,
-              height: 52,
-              child: Center(
+          if (workouts.isEmpty)
+            const AppCard(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
                 child: Text(
-                  isTime ? formatDuration(value) : '$value',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: tabular,
+                  '還沒有課表',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Palette.muted),
+                ),
+              ),
+            ),
+          for (final w in workouts)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: Palette.surface,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => _open(context, w.id),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                w.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                w.canRun
+                                    ? '${formatDuration(w.totalSec)}・${w.stepCount} 段'
+                                    : '尚未完成',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: Palette.muted,
+                                  fontFeatures: tabular,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton.filled(
+                          onPressed: w.canRun && !controller.starting
+                              ? () => controller.startWorkout(w)
+                              : null,
+                          icon: const Icon(Icons.play_arrow),
+                          iconSize: 28,
+                          style: IconButton.styleFrom(
+                            backgroundColor: Palette.work,
+                            foregroundColor: Palette.onPhase,
+                            disabledBackgroundColor: Palette.surfaceHigh,
+                            minimumSize: const Size(52, 52),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          _RepeatButton(
-            icon: Icons.add,
-            enabled: value < max,
-            onStep: () => _bump(1),
-          ),
         ],
       ),
     );
   }
-}
-
-/// Round +/- button that repeats while held.
-class _RepeatButton extends StatefulWidget {
-  const _RepeatButton({
-    required this.icon,
-    required this.enabled,
-    required this.onStep,
-  });
-
-  final IconData icon;
-  final bool enabled;
-  final VoidCallback onStep;
-
-  @override
-  State<_RepeatButton> createState() => _RepeatButtonState();
-}
-
-class _RepeatButtonState extends State<_RepeatButton> {
-  Timer? _timer;
-
-  void _startRepeat() {
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 90), (_) {
-      if (!widget.enabled) return _stopRepeat();
-      widget.onStep();
-    });
-  }
-
-  void _stopRepeat() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  @override
-  void dispose() {
-    _stopRepeat();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.enabled;
-    return GestureDetector(
-      onLongPressStart: enabled ? (_) => _startRepeat() : null,
-      onLongPressEnd: (_) => _stopRepeat(),
-      onLongPressCancel: _stopRepeat,
-      child: IconButton(
-        onPressed: enabled ? widget.onStep : null,
-        icon: Icon(widget.icon),
-        iconSize: 24,
-        style: IconButton.styleFrom(
-          backgroundColor: Palette.surfaceHigh,
-          foregroundColor: Palette.text,
-          disabledBackgroundColor: Palette.surfaceHigh.withValues(alpha: 0.4),
-          minimumSize: const Size(48, 48),
-        ),
-      ),
-    );
-  }
-}
-
-Future<int?> _showPickerSheet(
-  BuildContext context,
-  String title,
-  Widget Function(ValueSetter<int> onChanged) builder,
-  int initial,
-) {
-  var current = initial;
-  return showModalBottomSheet<int>(
-    context: context,
-    backgroundColor: Palette.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    builder: (context) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            SizedBox(
-              height: 216,
-              child: CupertinoTheme(
-                data: const CupertinoThemeData(
-                  brightness: Brightness.dark,
-                  textTheme: CupertinoTextThemeData(
-                    pickerTextStyle: TextStyle(
-                      fontSize: 24,
-                      color: Palette.text,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                ),
-                child: builder((v) => current = v),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 52,
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(current),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Palette.surfaceHigh,
-                  foregroundColor: Palette.text,
-                  textStyle: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                child: const Text('完成'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-Future<int?> _showTimePicker(
-  BuildContext context,
-  String title,
-  int value,
-  int min,
-  int max,
-) {
-  return _showPickerSheet(
-    context,
-    title,
-    (onChanged) => CupertinoTimerPicker(
-      mode: CupertinoTimerPickerMode.ms,
-      secondInterval: WorkoutConfig.secondStep,
-      // The picker asserts the initial value sits on its interval grid.
-      initialTimerDuration: Duration(
-        seconds: value - value % WorkoutConfig.secondStep,
-      ),
-      onTimerDurationChanged: (d) => onChanged(d.inSeconds),
-    ),
-    value,
-  );
-}
-
-Future<int?> _showNumberPicker(
-  BuildContext context,
-  String title,
-  int value,
-  int min,
-  int max,
-) {
-  return _showPickerSheet(
-    context,
-    title,
-    (onChanged) => CupertinoPicker(
-      itemExtent: 40,
-      scrollController: FixedExtentScrollController(initialItem: value - min),
-      onSelectedItemChanged: (i) => onChanged(min + i),
-      children: [for (var n = min; n <= max; n++) Center(child: Text('$n'))],
-    ),
-    value,
-  );
 }

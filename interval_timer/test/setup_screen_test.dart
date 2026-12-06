@@ -2,44 +2,47 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:interval_timer/service/workout_controller.dart';
+import 'package:interval_timer/ui/controls.dart';
 import 'package:interval_timer/ui/palette.dart';
 import 'package:interval_timer/ui/setup_screen.dart';
 
+Future<WorkoutController> pumpSetup(WidgetTester tester) async {
+  final controller = WorkoutController();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildTheme(),
+      home: ListenableBuilder(
+        listenable: controller,
+        builder: (_, _) => SetupScreen(controller: controller),
+      ),
+    ),
+  );
+  return controller;
+}
+
+/// The "+" button of the setting row labelled [label].
+Finder plusOf(String label) => find.descendant(
+  of: find.ancestor(of: find.text(label), matching: find.byType(SettingRow)),
+  matching: find.byIcon(Icons.add),
+);
+
 void main() {
   testWidgets('total updates when sets change', (tester) async {
-    final controller = WorkoutController();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: ListenableBuilder(
-          listenable: controller,
-          builder: (_, _) => SetupScreen(controller: controller),
-        ),
-      ),
-    );
+    final controller = await pumpSetup(tester);
 
     // Defaults: 0:10 prep + 8 x 1:30 run + 7 x 1:00 rest = 19:10.
     expect(find.byKey(const Key('total')), findsOneWidget);
     expect(find.text('19:10'), findsOneWidget);
 
-    // The last "+" button belongs to the sets row: 9 sets adds 1:30 + 1:00.
-    await tester.tap(find.byIcon(Icons.add).last);
+    // 9 sets adds 1:30 + 1:00.
+    await tester.tap(plusOf('組數'));
     await tester.pump();
     expect(controller.config.sets, 9);
     expect(find.text('21:40'), findsOneWidget);
   });
 
   testWidgets('time picker steps in 5 seconds', (tester) async {
-    final controller = WorkoutController();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: ListenableBuilder(
-          listenable: controller,
-          builder: (_, _) => SetupScreen(controller: controller),
-        ),
-      ),
-    );
+    await pumpSetup(tester);
 
     await tester.tap(find.text('1:30')); // run duration
     await tester.pumpAndSettle();
@@ -51,16 +54,7 @@ void main() {
   });
 
   testWidgets('metronome switch reveals BPM and volume', (tester) async {
-    final controller = WorkoutController();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildTheme(),
-        home: ListenableBuilder(
-          listenable: controller,
-          builder: (_, _) => SetupScreen(controller: controller),
-        ),
-      ),
-    );
+    final controller = await pumpSetup(tester);
 
     expect(find.text('BPM'), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('metronomeSwitch')));
@@ -70,9 +64,8 @@ void main() {
     expect(find.text('BPM'), findsOneWidget);
     expect(find.text('170'), findsOneWidget);
 
-    // BPM "+" is now the last add button.
-    await tester.ensureVisible(find.byIcon(Icons.add).last);
-    await tester.tap(find.byIcon(Icons.add).last);
+    await tester.ensureVisible(plusOf('BPM'));
+    await tester.tap(plusOf('BPM'));
     await tester.pump();
     expect(controller.config.bpm, 171);
 
@@ -82,5 +75,27 @@ void main() {
     await tester.drag(slider, const Offset(-1000, 0));
     await tester.pump();
     expect(controller.config.metronomeVolume, 0);
+  });
+
+  testWidgets('adding a workout opens the editor and lists it', (tester) async {
+    final controller = await pumpSetup(tester);
+
+    await tester.ensureVisible(find.text('還沒有課表'));
+    expect(find.text('還沒有課表'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('addWorkout')));
+    await tester.pumpAndSettle();
+    expect(controller.workouts, hasLength(1));
+    // Starter: 0:10 prep + 10:00 warm-up + 4 x (1:30 + 1:00) - last rest + 5:00 = 24:10.
+    expect(find.byKey(const Key('editorTotal')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('editorTotal'))).data,
+      '24:10',
+    );
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('課表 1'), findsOneWidget);
+    expect(find.text('24:10・9 段'), findsOneWidget);
   });
 }

@@ -26,22 +26,22 @@ abstract final class NotificationButtonId {
 
 String phaseLabel(Phase phase) => switch (phase) {
   Phase.prep => '預備',
+  Phase.warmup => '熱身',
   Phase.work => '跑步',
   Phase.rest => '休息',
+  Phase.cooldown => '緩和',
 };
-
-String setLabel(WorkoutSnapshot s) => '第 ${s.set} / ${s.sets} 組';
 
 String notificationTitle(WorkoutSnapshot s) {
   if (s.status == RunStatus.finished) return '完成';
-  if (s.phase == Phase.prep) return phaseLabel(s.phase);
-  return '${phaseLabel(s.phase)}・${setLabel(s)}';
+  if (s.label.isEmpty) return phaseLabel(s.phase);
+  return '${phaseLabel(s.phase)}・${s.label}';
 }
 
 String notificationText(WorkoutSnapshot s) {
   final total = formatDuration(s.totalMs ~/ 1000);
   return switch (s.status) {
-    RunStatus.finished => '${s.sets} 組・$total',
+    RunStatus.finished => '全程 $total',
     RunStatus.paused => '已暫停・全程剩 ${formatDuration(s.totalRemainingSec)}',
     RunStatus.running =>
       '剩 ${formatDuration(s.segmentRemainingSec)}・全程剩 ${formatDuration(s.totalRemainingSec)}',

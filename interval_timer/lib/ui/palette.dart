@@ -12,13 +12,17 @@ abstract final class Palette {
   static const onPhase = Color(0xFF111214);
 
   static const prep = Color(0xFFFFC53D);
+  static const warmup = Color(0xFFFFA928);
   static const work = Color(0xFFFF5B3A);
   static const rest = Color(0xFF3DA9FC);
+  static const cooldown = Color(0xFF3DD68C);
 
   static Color phase(Phase p) => switch (p) {
     Phase.prep => prep,
+    Phase.warmup => warmup,
     Phase.work => work,
     Phase.rest => rest,
+    Phase.cooldown => cooldown,
   };
 }
 

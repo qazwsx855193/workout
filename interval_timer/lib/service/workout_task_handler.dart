@@ -28,10 +28,15 @@ class WorkoutTaskHandler extends TaskHandler {
   static const _stopAfterFinish = Duration(seconds: 3);
 
   final CuePlayer _cues = CuePlayer();
-  final MetronomePlayer _metronome = MetronomePlayer(fileTag: 'run');
+
+  /// One preloaded player per tempo used in the workout, so switching tempo
+  /// between steps needs no loading at the boundary.
+  final Map<int, MetronomePlayer> _metronomes = {};
   final WorkoutClock _clock = WorkoutClock();
   late WorkoutPlan _plan;
+  late Map<String, Object?> _programJson;
   List<MetronomeWindow> _metronomeWindows = const [];
+  int? _activeWindow;
   Timer? _ticker;
   int _nextCue = 0;
   bool _finished = false;
@@ -44,7 +49,14 @@ class WorkoutTaskHandler extends TaskHandler {
       await FlutterForegroundTask.stopService();
       return;
     }
-    _plan = WorkoutPlan(WorkoutConfig.fromJson(state['config']));
+    final program = WorkoutProgram.fromJson(state['program']);
+    if (program == null) {
+      await FlutterForegroundTask.removeData(key: workoutStateKey);
+      await FlutterForegroundTask.stopService();
+      return;
+    }
+    _plan = WorkoutPlan(program);
+    _programJson = program.toJson();
 
     try {
       await _cues.init();
@@ -52,18 +64,19 @@ class WorkoutTaskHandler extends TaskHandler {
       debugPrint('WorkoutTaskHandler: audio init failed: $e');
     }
 
-    final config = _plan.config;
-    if (config.metronomeOn) {
+    for (final bpm in _plan.bpms) {
       try {
-        await _metronome.load(config.bpm);
-        await _metronome.setVolumePercent(config.metronomeVolume);
-        _metronomeWindows = _plan.metronomeWindows(
-          leadInMs: cueDurationMs(CueType.work),
-        );
+        final player = MetronomePlayer(fileTag: 'run_$bpm');
+        await player.load(bpm);
+        await player.setVolumePercent(program.metronomeVolume);
+        _metronomes[bpm] = player;
       } catch (e) {
-        debugPrint('WorkoutTaskHandler: metronome init failed: $e');
+        debugPrint('WorkoutTaskHandler: metronome $bpm init failed: $e');
       }
     }
+    _metronomeWindows = _plan.metronomeWindows(
+      leadInMs: cueDurationMs(CueType.work),
+    );
 
     final savedClock = state['clock'];
     if (savedClock == null) {
@@ -117,31 +130,46 @@ class WorkoutTaskHandler extends TaskHandler {
     }
   }
 
-  /// Plays the metronome while inside a run window and stops it otherwise
-  /// (rest, countdown, pause). Starting mid-window seeks into the loop so
-  /// beats stay on the grid anchored at the window start.
+  /// Plays the metronome inside a step window at that step's tempo and stops
+  /// it otherwise (steps without a tempo, lead-in, pause). Starting
+  /// mid-window seeks into the loop so beats stay on the grid anchored at the
+  /// window start.
   void _updateMetronome(int elapsed) {
     if (_metronomeWindows.isEmpty) return;
-    MetronomeWindow? active;
+    int? active;
     if (_clock.isRunning) {
-      for (final w in _metronomeWindows) {
+      for (var i = 0; i < _metronomeWindows.length; i++) {
+        final w = _metronomeWindows[i];
         if (elapsed >= w.startMs && elapsed < w.endMs) {
-          active = w;
+          active = i;
           break;
         }
       }
     }
-    if (active != null && !_metronome.playing) {
-      unawaited(_metronome.start(phaseMs: elapsed - active.startMs));
-    } else if (active == null && _metronome.playing) {
-      unawaited(_metronome.stop());
+    if (active == _activeWindow) return;
+
+    final previous = _activeWindow;
+    if (previous != null) {
+      unawaited(_metronomes[_metronomeWindows[previous].bpm]?.stop());
+    }
+    _activeWindow = active;
+    if (active != null) {
+      final w = _metronomeWindows[active];
+      unawaited(_metronomes[w.bpm]?.start(phaseMs: elapsed - w.startMs));
+    }
+  }
+
+  Future<void> _stopMetronomes() async {
+    _activeWindow = null;
+    for (final m in _metronomes.values) {
+      await m.stop();
     }
   }
 
   void _publish(WorkoutSnapshot s, {bool force = false}) {
     // Only push when something visible changed: the shown second or status.
     final key =
-        '${s.status.name}:${s.segmentRemainingSec}:${s.phase.name}:${s.set}';
+        '${s.status.name}:${s.segmentRemainingSec}:${s.phase.name}:${s.label}';
     if (!force && key == _lastSentKey) return;
     _lastSentKey = key;
 
@@ -176,7 +204,7 @@ class WorkoutTaskHandler extends TaskHandler {
   Future<void> _stop() async {
     _finished = true;
     _ticker?.cancel();
-    await _metronome.stop();
+    await _stopMetronomes();
     await FlutterForegroundTask.removeData(key: workoutStateKey);
     FlutterForegroundTask.sendDataToMain({'type': TaskMessage.stopped});
     await FlutterForegroundTask.stopService();
@@ -218,7 +246,10 @@ class WorkoutTaskHandler extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _ticker?.cancel();
-    await _metronome.dispose();
+    for (final m in _metronomes.values) {
+      await m.dispose();
+    }
+    _metronomes.clear();
     await _cues.dispose();
   }
 
@@ -237,9 +268,6 @@ class WorkoutTaskHandler extends TaskHandler {
 
   Future<void> _saveState() => FlutterForegroundTask.saveData(
     key: workoutStateKey,
-    value: jsonEncode({
-      'config': _plan.config.toJson(),
-      'clock': _clock.toJson(),
-    }),
+    value: jsonEncode({'program': _programJson, 'clock': _clock.toJson()}),
   );
 }

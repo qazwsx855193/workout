@@ -1,0 +1,516 @@
+/// Modular workouts: a workout is a list of blocks, each either a single
+/// step or a repeat of child blocks (which can nest). Blocks are flattened
+/// into [PlannedStep]s for the engine.
+library;
+
+import 'dart:math' as math;
+
+import 'workout_plan.dart';
+
+/// Repeats may nest at most this deep.
+const maxRepeatDepth = 3;
+const minRepeatCount = 1;
+const maxRepeatCount = 99;
+
+/// Default tempo for new warm-up steps; runs use [Limits.defaultBpm].
+const defaultWarmupBpm = 160;
+
+const basicIntervalName = '基本間歇';
+
+int _idCounter = 0;
+final _random = math.Random();
+
+/// Unique enough for list keys and persistence within one device.
+String newBlockId() =>
+    '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+    '${(_idCounter++).toRadixString(36)}'
+    '${_random.nextInt(1 << 20).toRadixString(36)}';
+
+sealed class Block {
+  const Block(this.id);
+
+  final String id;
+
+  Map<String, Object?> toJson();
+
+  static Block? fromJson(Object? json, {int depth = 0}) {
+    if (json is! Map) return null;
+    final rawId = json['id'];
+    final id = rawId is String && rawId.isNotEmpty ? rawId : newBlockId();
+    switch (json['t']) {
+      case 'step':
+        final p = Phase.values.asNameMap()[json['p']];
+        final s = json['s'];
+        final b = json['b'];
+        if (p == null || p == Phase.prep || s is! int) return null;
+        return StepBlock(
+          id: id,
+          phase: p,
+          sec: s,
+          bpm: b is int ? b : null,
+        ).clamped();
+      case 'repeat':
+        if (depth >= maxRepeatDepth) return null;
+        final n = json['n'];
+        final skip = json['skip'];
+        final rawChildren = json['c'];
+        final children = <Block>[
+          if (rawChildren is List)
+            for (final c in rawChildren) ?Block.fromJson(c, depth: depth + 1),
+        ];
+        return RepeatBlock(
+          id: id,
+          count: (n is int ? n : 1).clamp(minRepeatCount, maxRepeatCount),
+          skipLastRest: skip is bool ? skip : true,
+          children: children,
+        );
+    }
+    return null;
+  }
+}
+
+class StepBlock extends Block {
+  const StepBlock({
+    required String id,
+    required this.phase,
+    required this.sec,
+    this.bpm,
+  }) : super(id);
+
+  factory StepBlock.create(Phase phase, int sec, {int? bpm}) =>
+      StepBlock(id: newBlockId(), phase: phase, sec: sec, bpm: bpm).clamped();
+
+  /// One of warm-up, run, rest, cool-down (never prep).
+  final Phase phase;
+  final int sec;
+
+  /// Metronome tempo; null means the metronome is off for this step.
+  final int? bpm;
+
+  StepBlock copyWith({Phase? phase, int? sec, int? Function()? bpm}) =>
+      StepBlock(
+        id: id,
+        phase: phase ?? this.phase,
+        sec: sec ?? this.sec,
+        bpm: bpm != null ? bpm() : this.bpm,
+      ).clamped();
+
+  StepBlock clamped() => StepBlock(
+    id: id,
+    phase: phase == Phase.prep ? Phase.work : phase,
+    sec: Limits.snap(sec).clamp(Limits.minStepSec, Limits.maxStepSec),
+    bpm: bpm?.clamp(Limits.minBpm, Limits.maxBpm),
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    't': 'step',
+    'id': id,
+    'p': phase.name,
+    's': sec,
+    if (bpm != null) 'b': bpm,
+  };
+}
+
+class RepeatBlock extends Block {
+  const RepeatBlock({
+    required String id,
+    required this.count,
+    required this.children,
+    this.skipLastRest = true,
+  }) : super(id);
+
+  factory RepeatBlock.create({
+    int count = 4,
+    List<Block> children = const [],
+    bool skipLastRest = true,
+  }) => RepeatBlock(
+    id: newBlockId(),
+    count: count,
+    children: children,
+    skipLastRest: skipLastRest,
+  );
+
+  final int count;
+  final List<Block> children;
+
+  /// Drop trailing rest steps on the final repetition.
+  final bool skipLastRest;
+
+  RepeatBlock copyWith({
+    int? count,
+    List<Block>? children,
+    bool? skipLastRest,
+  }) => RepeatBlock(
+    id: id,
+    count: (count ?? this.count).clamp(minRepeatCount, maxRepeatCount),
+    children: children ?? this.children,
+    skipLastRest: skipLastRest ?? this.skipLastRest,
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    't': 'repeat',
+    'id': id,
+    'n': count,
+    'skip': skipLastRest,
+    'c': [for (final c in children) c.toJson()],
+  };
+}
+
+/// Steps the blocks expand to, ignoring the skip-last-rest trimming; used to
+/// reject workouts that would exceed [Limits.maxSteps] before expanding.
+int expandedStepCount(List<Block> blocks) {
+  var n = 0;
+  for (final b in blocks) {
+    n += switch (b) {
+      StepBlock() => 1,
+      RepeatBlock(:final count, :final children) =>
+        count * expandedStepCount(children),
+    };
+    if (n > Limits.maxSteps) return n;
+  }
+  return n;
+}
+
+bool isWithinStepLimit(List<Block> blocks) =>
+    expandedStepCount(blocks) <= Limits.maxSteps;
+
+/// Nesting depth of repeats: 0 for plain steps.
+int repeatDepth(List<Block> blocks) {
+  var d = 0;
+  for (final b in blocks) {
+    if (b is RepeatBlock) d = math.max(d, 1 + repeatDepth(b.children));
+  }
+  return d;
+}
+
+/// A step's position in one enclosing repeat.
+typedef RepeatPosition = ({int index, int count, String noun});
+
+/// A repeat that contains other repeats counts rounds (輪); one that holds
+/// only steps counts sets (組).
+String repeatNoun(RepeatBlock r) =>
+    r.children.any((c) => c is RepeatBlock) ? '輪' : '組';
+
+/// Label for a step's position inside repeats, outermost first. Only the two
+/// innermost levels are shown.
+String positionLabel(List<RepeatPosition> positions) {
+  String part(RepeatPosition p) => '第 ${p.index} / ${p.count} ${p.noun}';
+  if (positions.isEmpty) return '';
+  if (positions.length == 1) return part(positions.last);
+  return '${part(positions[positions.length - 2])}・${part(positions.last)}';
+}
+
+/// Expands blocks into steps. Throws [StateError] when the result would
+/// exceed [Limits.maxSteps].
+List<PlannedStep> flattenBlocks(List<Block> blocks) {
+  if (!isWithinStepLimit(blocks)) {
+    throw StateError('Workout exceeds ${Limits.maxSteps} steps');
+  }
+  final out = <PlannedStep>[];
+
+  void walk(List<Block> list, List<RepeatPosition> positions) {
+    for (final block in list) {
+      switch (block) {
+        case StepBlock():
+          out.add(
+            PlannedStep(
+              phase: block.phase,
+              durationSec: block.sec,
+              bpm: block.bpm,
+              label: positionLabel(positions),
+            ),
+          );
+        case RepeatBlock():
+          final noun = repeatNoun(block);
+          for (var i = 1; i <= block.count; i++) {
+            final before = out.length;
+            walk(block.children, [
+              ...positions,
+              (index: i, count: block.count, noun: noun),
+            ]);
+            if (i == block.count && block.skipLastRest) {
+              while (out.length > before && out.last.phase == Phase.rest) {
+                out.removeLast();
+              }
+            }
+          }
+      }
+    }
+  }
+
+  walk(blocks, const []);
+  return out;
+}
+
+class CustomWorkout {
+  const CustomWorkout({
+    required this.id,
+    required this.name,
+    required this.prepSec,
+    required this.blocks,
+  });
+
+  /// A sensible starting point for a new workout.
+  factory CustomWorkout.starter({required String name}) => CustomWorkout(
+    id: newBlockId(),
+    name: name,
+    prepSec: 10,
+    blocks: [
+      StepBlock.create(Phase.warmup, 10 * 60, bpm: defaultWarmupBpm),
+      RepeatBlock.create(
+        count: 4,
+        children: [
+          StepBlock.create(Phase.work, 90, bpm: Limits.defaultBpm),
+          StepBlock.create(Phase.rest, 60),
+        ],
+      ),
+      StepBlock.create(Phase.cooldown, 5 * 60),
+    ],
+  );
+
+  static const maxNameLength = 30;
+
+  final String id;
+  final String name;
+  final int prepSec;
+  final List<Block> blocks;
+
+  bool get canRun =>
+      blocks.isNotEmpty &&
+      isWithinStepLimit(blocks) &&
+      flattenBlocks(blocks).isNotEmpty;
+
+  int get totalSec {
+    if (!isWithinStepLimit(blocks)) return 0;
+    return prepSec + flattenBlocks(blocks).fold(0, (t, s) => t + s.durationSec);
+  }
+
+  int get stepCount =>
+      isWithinStepLimit(blocks) ? flattenBlocks(blocks).length : 0;
+
+  CustomWorkout copyWith({String? name, int? prepSec, List<Block>? blocks}) =>
+      CustomWorkout(
+        id: id,
+        name: name ?? this.name,
+        prepSec: Limits.snap(
+          prepSec ?? this.prepSec,
+        ).clamp(0, Limits.maxPrepSec),
+        blocks: blocks ?? this.blocks,
+      );
+
+  WorkoutProgram toProgram({required int metronomeVolume}) => WorkoutProgram(
+    name: name,
+    prepSec: prepSec,
+    steps: flattenBlocks(blocks),
+    metronomeVolume: metronomeVolume,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'prepSec': prepSec,
+    'blocks': [for (final b in blocks) b.toJson()],
+  };
+
+  static CustomWorkout? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['id'];
+    final name = json['name'];
+    final prep = json['prepSec'];
+    final rawBlocks = json['blocks'];
+    final blocks = <Block>[
+      if (rawBlocks is List)
+        for (final b in rawBlocks) ?Block.fromJson(b),
+    ];
+    return CustomWorkout(
+      id: id is String && id.isNotEmpty ? id : newBlockId(),
+      name: name is String && name.trim().isNotEmpty
+          ? name.trim().substring(
+              0,
+              math.min(name.trim().length, maxNameLength),
+            )
+          : '課表',
+      prepSec: Limits.snap(prep is int ? prep : 10).clamp(0, Limits.maxPrepSec),
+      blocks: blocks,
+    );
+  }
+}
+
+/// The home screen's basic interval as blocks: sets × (run, rest), without
+/// the rest after the final set.
+List<Block> basicIntervalBlocks(WorkoutConfig c) => [
+  RepeatBlock(
+    id: 'basic',
+    count: c.sets,
+    skipLastRest: true,
+    children: [
+      StepBlock(
+        id: 'basic-run',
+        phase: Phase.work,
+        sec: c.workSec,
+        bpm: c.metronomeOn ? c.bpm : null,
+      ),
+      if (c.restSec > 0)
+        StepBlock(id: 'basic-rest', phase: Phase.rest, sec: c.restSec),
+    ],
+  ),
+];
+
+WorkoutProgram basicIntervalProgram(WorkoutConfig c) => WorkoutProgram(
+  name: basicIntervalName,
+  prepSec: c.prepSec,
+  steps: flattenBlocks(basicIntervalBlocks(c)),
+  metronomeVolume: c.metronomeVolume,
+);
+
+/// Pyramid generator input.
+class PyramidSpec {
+  const PyramidSpec({
+    required this.startSec,
+    required this.peakSec,
+    required this.stepSec,
+    required this.restSec,
+    this.bpm,
+  });
+
+  static const defaults = PyramidSpec(
+    startSec: 60,
+    peakSec: 180,
+    stepSec: 60,
+    restSec: 60,
+    bpm: Limits.defaultBpm,
+  );
+
+  /// Upper bound on run steps in one pyramid.
+  static const maxRuns = 41;
+
+  final int startSec;
+  final int peakSec;
+  final int stepSec;
+  final int restSec;
+  final int? bpm;
+
+  /// Run durations climbing from [startSec] to [peakSec] and back down. The
+  /// peak is always included even when it isn't on the step grid.
+  List<int> get runDurations {
+    final start = Limits.snap(
+      startSec,
+    ).clamp(Limits.minStepSec, Limits.maxStepSec);
+    final peak = Limits.snap(peakSec).clamp(start, Limits.maxStepSec);
+    final step = math.max(Limits.secondStep, Limits.snap(stepSec));
+    final up = <int>[];
+    for (var d = start; d < peak && up.length < maxRuns ~/ 2; d += step) {
+      up.add(d);
+    }
+    return [...up, peak, ...up.reversed];
+  }
+
+  /// Alternating run and rest steps, with no rest after the last run.
+  List<StepBlock> build() {
+    final runs = runDurations;
+    final rest = Limits.snap(restSec);
+    return [
+      for (var i = 0; i < runs.length; i++) ...[
+        StepBlock.create(Phase.work, runs[i], bpm: bpm),
+        if (rest > 0 && i < runs.length - 1) StepBlock.create(Phase.rest, rest),
+      ],
+    ];
+  }
+
+  int get totalSec => build().fold(0, (t, s) => t + s.sec);
+}
+
+// ---------------------------------------------------------------------------
+// Tree editing. A path is the list of child indices from the root down to a
+// block; the empty path is the root list itself. All functions return new
+// lists and never mutate their input.
+
+/// The child list addressed by [parentPath]: the root for an empty path,
+/// otherwise the children of the repeat at that path.
+List<Block> childrenAt(List<Block> root, List<int> parentPath) {
+  var list = root;
+  for (final i in parentPath) {
+    final b = list[i];
+    if (b is! RepeatBlock) throw ArgumentError('Path does not end at a repeat');
+    list = b.children;
+  }
+  return list;
+}
+
+/// Replaces the child list at [parentPath] with the result of [edit].
+List<Block> editChildren(
+  List<Block> root,
+  List<int> parentPath,
+  List<Block> Function(List<Block> children) edit,
+) {
+  if (parentPath.isEmpty) return edit(root);
+  final i = parentPath.first;
+  final b = root[i];
+  if (b is! RepeatBlock) throw ArgumentError('Path does not end at a repeat');
+  return [...root]
+    ..[i] = b.copyWith(
+      children: editChildren(b.children, parentPath.sublist(1), edit),
+    );
+}
+
+List<Block> replaceBlock(List<Block> root, List<int> path, Block block) =>
+    editChildren(
+      root,
+      path.sublist(0, path.length - 1),
+      (c) => [...c]..[path.last] = block,
+    );
+
+List<Block> removeBlock(List<Block> root, List<int> path) => editChildren(
+  root,
+  path.sublist(0, path.length - 1),
+  (c) => [...c]..removeAt(path.last),
+);
+
+List<Block> appendBlock(List<Block> root, List<int> parentPath, Block block) =>
+    editChildren(root, parentPath, (c) => [...c, block]);
+
+List<Block> appendBlocks(
+  List<Block> root,
+  List<int> parentPath,
+  List<Block> blocks,
+) => editChildren(root, parentPath, (c) => [...c, ...blocks]);
+
+/// Moves a child within one list, using [ReorderableListView] semantics:
+/// [newIndex] counts positions before the item is removed.
+List<Block> reorderBlock(
+  List<Block> root,
+  List<int> parentPath,
+  int oldIndex,
+  int newIndex,
+) => editChildren(root, parentPath, (c) {
+  final list = [...c];
+  final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+  final item = list.removeAt(oldIndex);
+  list.insert(target.clamp(0, list.length), item);
+  return list;
+});
+
+/// Deep copy with fresh ids, so a duplicate never shares list keys.
+Block cloneBlock(Block b) => switch (b) {
+  StepBlock() => StepBlock(
+    id: newBlockId(),
+    phase: b.phase,
+    sec: b.sec,
+    bpm: b.bpm,
+  ),
+  RepeatBlock() => RepeatBlock(
+    id: newBlockId(),
+    count: b.count,
+    skipLastRest: b.skipLastRest,
+    children: [for (final c in b.children) cloneBlock(c)],
+  ),
+};
+
+/// Inserts a copy right after the block at [path].
+List<Block> duplicateBlock(List<Block> root, List<int> path) => editChildren(
+  root,
+  path.sublist(0, path.length - 1),
+  (c) => [...c]..insert(path.last + 1, cloneBlock(c[path.last])),
+);
