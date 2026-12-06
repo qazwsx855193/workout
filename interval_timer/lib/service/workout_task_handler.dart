@@ -356,6 +356,20 @@ class WorkoutTaskHandler extends TaskHandler {
     _tick();
   }
 
+  Future<void> _skipStep() async {
+    if (_finished || _userPaused) return;
+    final now = _nowMs;
+    final elapsed = _clock.elapsedMs;
+    final cues = _engine.skipStep(elapsed, _tracker?.distanceAt(now) ?? 0);
+    for (final cue in cues) {
+      if (elapsed - cue.atMs <= _maxCueLateMs) unawaited(_cues.play(cue.type));
+    }
+    // It may have been holding for GPS; the next tick holds again if needed.
+    _clock.start();
+    await _saveState();
+    _tick();
+  }
+
   Future<void> _skipGps() async {
     if (_finished || _engine.gateMs == null) return;
     _engine.releaseGate();
@@ -385,6 +399,8 @@ class WorkoutTaskHandler extends TaskHandler {
         _resume();
       case TaskCommand.skipGps:
         _skipGps();
+      case TaskCommand.skipStep:
+        _skipStep();
       case TaskCommand.stop:
         _stop();
       case TaskCommand.sync:
@@ -404,6 +420,7 @@ class WorkoutTaskHandler extends TaskHandler {
     NotificationButtonId.pause => TaskCommand.pause,
     NotificationButtonId.resume => TaskCommand.resume,
     NotificationButtonId.skipGps => TaskCommand.skipGps,
+    NotificationButtonId.skipStep => TaskCommand.skipStep,
     NotificationButtonId.stop => TaskCommand.stop,
     _ => null,
   });

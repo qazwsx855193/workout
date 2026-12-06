@@ -55,16 +55,6 @@ class WorkoutEngine {
   WorkoutEngine(this.program, {this.leadInMs = 0})
     : segments = _buildSegments(program) {
     _firstDistance = segments.indexWhere((s) => s.isDistance);
-    if (_firstDistance >= 0) {
-      // Everything before the first distance step is timed, so its start is
-      // known in advance. Hold just before its countdown would begin.
-      var start = 0;
-      for (var i = 0; i < _firstDistance; i++) {
-        start += segments[i].durationMs;
-      }
-      _gateMs = start - WorkoutPlan.countdownBeeps * 1000;
-      if (_gateMs! < 0) _gateMs = 0;
-    }
     _totalWeightMs = segments.fold(0, (t, s) => t + s.weightMs);
   }
 
@@ -83,7 +73,6 @@ class WorkoutEngine {
   final int leadInMs;
 
   late final int _firstDistance;
-  int? _gateMs;
   bool _gateReleased = false;
   late final int _totalWeightMs;
 
@@ -98,8 +87,9 @@ class WorkoutEngine {
   int _segTicks = 0;
   int? _lastTickMs;
 
-  /// (step index, duration, distance) of each completed step after prep.
-  final List<(int, int, double)> _splits = [];
+  /// Each finished step after prep: index, duration, distance, and whether
+  /// it was skipped.
+  final List<(int, int, double, bool)> _splits = [];
 
   bool get finished => _finished;
   int get index => _index;
@@ -132,8 +122,22 @@ class WorkoutEngine {
 
   // --- GPS gate ---------------------------------------------------------
 
-  /// Elapsed time at which the run holds for GPS, while not released.
-  int? get gateMs => _gateReleased ? null : _gateMs;
+  /// Elapsed time at which the run holds for GPS: just before the countdown
+  /// into the first distance step. Null once released or past it.
+  ///
+  /// Every step before the first distance step is timed, so its start is
+  /// known from where the run is now, also after a skipped step.
+  int? get gateMs {
+    if (_gateReleased || _firstDistance < 0 || _index >= _firstDistance) {
+      return null;
+    }
+    var start = _segStartMs;
+    for (var i = _index; i < _firstDistance; i++) {
+      start += segments[i].durationMs;
+    }
+    final g = start - WorkoutPlan.countdownBeeps * 1000;
+    return g < _segStartMs ? _segStartMs : g;
+  }
 
   /// Whether the run must hold at [elapsedMs] (GPS not released yet).
   bool isHeldAt(int elapsedMs) {
@@ -230,9 +234,19 @@ class WorkoutEngine {
     }
   }
 
-  void _enterNext(int atMs, double distanceM, void Function(int, CueType) add) {
+  void _enterNext(
+    int atMs,
+    double distanceM,
+    void Function(int, CueType) add, {
+    bool skipped = false,
+  }) {
     if (segments[_index].phase != Phase.prep) {
-      _splits.add((_index, atMs - _segStartMs, distanceM - _segStartDistance));
+      _splits.add((
+        _index,
+        atMs - _segStartMs,
+        distanceM - _segStartDistance,
+        skipped,
+      ));
     }
     _index++;
     _segTicks = 0;
@@ -247,6 +261,25 @@ class WorkoutEngine {
     _segStartMs = atMs;
     _segStartDistance = distanceM;
     add(atMs, WorkoutPlan.startCueFor(segments[_index].phase));
+  }
+
+  /// Ends the current step now and starts the next one, or finishes after
+  /// the last. Returns the cues to play. Skipping into the first distance step
+  /// also stops waiting for GPS: it is a deliberate start.
+  List<Cue> skipStep(int elapsedMs, double distanceM) {
+    final out = advance(elapsedMs, distanceM);
+    if (_finished || segments.isEmpty) return out;
+    final g = gateMs;
+    final t = g != null && elapsedMs > g ? g : elapsedMs;
+    if (_index + 1 == _firstDistance) _gateReleased = true;
+    _enterNext(
+      t,
+      distanceM,
+      (at, type) => out.add(Cue(at, type)),
+      skipped: true,
+    );
+    if (t > _processedMs) _processedMs = t;
+    return out;
   }
 
   // --- Metronome ----------------------------------------------------------
@@ -368,7 +401,10 @@ class WorkoutEngine {
       );
     }
 
-    final out = [for (final (i, ms, m) in _splits) split(i, ms, m)];
+    final out = [
+      for (final (i, ms, m, skipped) in _splits)
+        split(i, ms, m, completed: !skipped),
+    ];
     if (!_finished && segments.isNotEmpty) {
       final seg = segments[_index];
       final ms = elapsedMs - _segStartMs;
@@ -398,7 +434,7 @@ class WorkoutEngine {
     'gateReleased': _gateReleased,
     'segTicks': _segTicks,
     'splits': [
-      for (final (i, ms, m) in _splits) [i, ms, m],
+      for (final (i, ms, m, skipped) in _splits) [i, ms, m, if (skipped) 1],
     ],
   };
 
@@ -426,13 +462,18 @@ class WorkoutEngine {
     if (splits is List) {
       for (final s in splits) {
         if (s is List &&
-            s.length == 3 &&
+            (s.length == 3 || s.length == 4) &&
             s[0] is int &&
             (s[0] as int) >= 0 &&
             (s[0] as int) < segments.length &&
             s[1] is int &&
             s[2] is num) {
-          _splits.add((s[0] as int, s[1] as int, (s[2] as num).toDouble()));
+          _splits.add((
+            s[0] as int,
+            s[1] as int,
+            (s[2] as num).toDouble(),
+            s.length == 4,
+          ));
         }
       }
     }
