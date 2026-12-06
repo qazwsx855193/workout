@@ -21,6 +21,9 @@ abstract final class TaskCommand {
 
   /// Starts the distance step without waiting for a GPS fix.
   static const skipGps = 'skipGps';
+
+  /// Ends the current step and starts the next.
+  static const skipStep = 'skipStep';
 }
 
 abstract final class TaskMessage {
@@ -36,6 +39,7 @@ abstract final class NotificationButtonId {
   static const resume = 'resume';
   static const stop = 'stop';
   static const skipGps = 'skipGps';
+  static const skipStep = 'skipStep';
 }
 
 String phaseLabel(Phase phase) => switch (phase) {
@@ -92,6 +96,7 @@ List<NotificationButton> notificationButtons(WorkoutSnapshot s) =>
       ],
       RunStatus.running => const [
         NotificationButton(id: NotificationButtonId.pause, text: '暫停'),
+        NotificationButton(id: NotificationButtonId.skipStep, text: '下一段'),
         NotificationButton(id: NotificationButtonId.stop, text: '結束'),
       ],
     };
