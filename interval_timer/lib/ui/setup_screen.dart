@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import '../service/protocol.dart';
 import '../service/workout_controller.dart';
 import '../workout/blocks.dart';
+import '../workout/run_record.dart';
 import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
 import 'palette.dart';
+import 'run_summary.dart';
 import 'start_feedback.dart';
 import 'swipe_action.dart';
 
@@ -79,6 +81,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       onSaveAsWorkout: _saveAsWorkout,
                     ),
                     _WorkoutsPage(controller: widget.controller),
+                    _HistoryPage(controller: widget.controller),
                   ],
                 ),
               ),
@@ -93,8 +96,8 @@ class _SetupScreenState extends State<SetupScreen> {
 class _PageTabs extends StatelessWidget {
   const _PageTabs({required this.page, required this.onTap});
 
-  static const _titles = [basicIntervalName, '我的課表'];
-  static const _keys = [Key('tabBasic'), Key('tabWorkouts')];
+  static const _titles = [basicIntervalName, '我的課表', '紀錄'];
+  static const _keys = [Key('tabBasic'), Key('tabWorkouts'), Key('tabHistory')];
 
   final int page;
   final ValueChanged<int> onTap;
@@ -646,6 +649,138 @@ class _TotalSummary extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Kept runs, newest first. Tap for the details, swipe left to delete.
+class _HistoryPage extends StatelessWidget {
+  const _HistoryPage({required this.controller});
+
+  final WorkoutController controller;
+
+  void _open(BuildContext context, RunRecord record) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => RecordScreen(record: record)),
+    );
+  }
+
+  void _delete(BuildContext context, RunRecord record, int index) {
+    controller.deleteRecord(record.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          content: const Text('已刪除紀錄'),
+          action: SnackBarAction(
+            label: '復原',
+            onPressed: () => controller.restoreRecord(record, index),
+          ),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final history = controller.history;
+    if (history.isEmpty) {
+      return const Center(
+        child: Text(
+          '跑完的訓練會記在這裡',
+          style: TextStyle(fontSize: 16, color: Palette.muted),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      itemCount: history.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, i) => SwipeToDelete(
+        key: ValueKey(history[i].id),
+        onDelete: () => _delete(context, history[i], i),
+        child: _RecordTile(
+          record: history[i],
+          onOpen: () => _open(context, history[i]),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecordTile extends StatelessWidget {
+  const _RecordTile({required this.record, required this.onOpen});
+
+  final RunRecord record;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = record;
+    final time = formatDuration(r.durationMs ~/ 1000);
+    return Material(
+      color: Palette.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      r.name.isEmpty ? '訓練' : r.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        formatRunDate(r.startedAtMs),
+                        if (!r.finished) '提前結束',
+                      ].join('・'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Palette.muted,
+                        fontFeatures: tabular,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    r.hasDistance ? formatDistance(r.distanceM!) : time,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: tabular,
+                    ),
+                  ),
+                  if (r.hasDistance)
+                    Text(
+                      time,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Palette.muted,
+                        fontFeatures: tabular,
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

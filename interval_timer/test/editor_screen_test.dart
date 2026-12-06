@@ -156,4 +156,23 @@ void main() {
     expect(run().meters, isNull);
     expect(run().sec, 90);
   });
+
+  testWidgets('track distance is offered only without distance steps', (
+    tester,
+  ) async {
+    final (controller, id) = await pumpEditor(tester);
+    await tester.ensureVisible(find.byKey(const Key('trackDistance')));
+    await tester.tap(find.byKey(const Key('trackDistance')));
+    await tester.pumpAndSettle();
+    expect(controller.workoutById(id)!.trackDistance, isTrue);
+
+    await tester.tap(find.text('跑步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('距離'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('trackDistance')), findsNothing);
+    expect(find.byKey(const Key('distanceCue')), findsOneWidget);
+  });
 }

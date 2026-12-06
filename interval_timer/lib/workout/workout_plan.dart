@@ -288,6 +288,7 @@ class WorkoutProgram {
     required this.steps,
     this.metronomeVolume = 60,
     this.distanceCue = DistanceCue.seconds,
+    this.trackDistance = false,
   });
 
   final String name;
@@ -296,7 +297,22 @@ class WorkoutProgram {
   final int metronomeVolume;
   final DistanceCue distanceCue;
 
+  /// Records distance with GPS even without distance steps.
+  final bool trackDistance;
+
   bool get hasDistance => steps.any((s) => s.isDistance);
+
+  /// Whether the run needs GPS at all.
+  bool get usesGps => hasDistance || trackDistance;
+
+  /// The same program without GPS recording (distance steps stay).
+  WorkoutProgram withoutTracking() => WorkoutProgram(
+    name: name,
+    prepSec: prepSec,
+    steps: steps,
+    metronomeVolume: metronomeVolume,
+    distanceCue: distanceCue,
+  );
 
   /// Prep plus every timed step; distance steps are not included.
   int get totalSec => prepSec + steps.fold(0, (t, s) => t + s.durationSec);
@@ -308,6 +324,7 @@ class WorkoutProgram {
     'prepSec': prepSec,
     'volume': metronomeVolume,
     'distanceCue': distanceCue.name,
+    'trackDistance': trackDistance,
     'steps': [for (final s in steps) s.toJson()],
   };
 
@@ -333,6 +350,7 @@ class WorkoutProgram {
       steps: steps,
       metronomeVolume: volume is int ? volume.clamp(0, 100) : 60,
       distanceCue: cue ?? DistanceCue.seconds,
+      trackDistance: json['trackDistance'] == true,
     );
   }
 }

@@ -239,6 +239,13 @@ class _Editor extends StatelessWidget {
                                 onChanged: (v) =>
                                     _save(workout.copyWith(distanceCue: v)),
                               ),
+                            ] else ...[
+                              const RowDivider(),
+                              _TrackDistanceRow(
+                                value: workout.trackDistance,
+                                onChanged: (v) =>
+                                    _save(workout.copyWith(trackDistance: v)),
+                              ),
                             ],
                           ],
                         ),
@@ -756,6 +763,51 @@ class _DistanceCueRow extends StatelessWidget {
             onSelectionChanged: (s) => onChanged(s.first),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Records distance with GPS in a workout without distance steps.
+class _TrackDistanceRow extends StatelessWidget {
+  const _TrackDistanceRow({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: const Key('trackDistance'),
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
+        child: Row(
+          children: [
+            const Icon(Icons.place_outlined, size: 20, color: Palette.muted),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '記錄距離',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    '用 GPS 記下每段跑了多遠',
+                    style: TextStyle(fontSize: 13, color: Palette.muted),
+                  ),
+                ],
+              ),
+            ),
+            Switch(
+              value: value,
+              activeTrackColor: Palette.work,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
       ),
     );
   }

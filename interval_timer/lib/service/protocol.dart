@@ -6,6 +6,13 @@ import '../workout/workout_plan.dart';
 /// persisted, so the service can resume after a system restart.
 const workoutStateKey = 'workout_state';
 
+/// Prefix of the keys under which the service leaves finished runs for the
+/// app to move into its history.
+const runRecordKeyPrefix = 'run_record_';
+
+/// Stopped runs shorter than this are not kept.
+const minRecordMs = 30000;
+
 abstract final class TaskCommand {
   static const pause = 'pause';
   static const resume = 'resume';
@@ -19,6 +26,9 @@ abstract final class TaskCommand {
 abstract final class TaskMessage {
   static const snapshot = 'snapshot';
   static const stopped = 'stopped';
+
+  /// A run record was left under [runRecordKeyPrefix].
+  static const record = 'record';
 }
 
 abstract final class NotificationButtonId {

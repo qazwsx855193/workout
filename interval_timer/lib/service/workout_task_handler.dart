@@ -6,6 +6,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../workout/distance_tracker.dart';
+import '../workout/run_record.dart';
 import '../workout/workout_engine.dart';
 import '../workout/workout_plan.dart';
 import 'cue_player.dart';
@@ -48,8 +49,13 @@ class WorkoutTaskHandler extends TaskHandler {
   final WorkoutClock _clock = WorkoutClock();
   late WorkoutEngine _engine;
   late Map<String, Object?> _programJson;
+  late String _programName;
 
-  /// Set only for workouts with distance steps.
+  /// Identifies this run in the history; its start time.
+  late int _runId;
+  bool _recorded = false;
+
+  /// Set only for workouts that use GPS.
   DistanceTracker? _tracker;
   StreamSubscription<Position>? _gps;
   Timer? _gpsRetryTimer;
@@ -83,8 +89,11 @@ class WorkoutTaskHandler extends TaskHandler {
       return;
     }
     _programJson = program.toJson();
+    _programName = program.name;
+    final runId = state['runId'];
+    _runId = runId is int ? runId : _nowMs;
     _engine = WorkoutEngine(program, leadInMs: cueDurationMs(CueType.work));
-    if (_engine.hasDistance) {
+    if (program.usesGps) {
       _tracker = DistanceTracker()..restore(state['tracker']);
       _listenGps();
     }
@@ -228,7 +237,12 @@ class WorkoutTaskHandler extends TaskHandler {
     if (snapshot.status == RunStatus.finished) {
       _finished = true;
       _ticker?.cancel();
-      unawaited(_stopGps());
+      unawaited(
+        _saveRecord(
+          finished: true,
+          elapsedMs: snapshot.elapsedMs,
+        ).whenComplete(_stopGps),
+      );
       Timer(_stopAfterFinish, () async {
         await FlutterForegroundTask.removeData(key: workoutStateKey);
         await FlutterForegroundTask.stopService();
@@ -355,6 +369,7 @@ class WorkoutTaskHandler extends TaskHandler {
     _stopping = true;
     _finished = true;
     _ticker?.cancel();
+    await _saveRecord(finished: false, elapsedMs: _clock.elapsedMs);
     await _stopGps();
     await _stopMetronomes();
     await FlutterForegroundTask.removeData(key: workoutStateKey);
@@ -409,6 +424,37 @@ class WorkoutTaskHandler extends TaskHandler {
 
   // --- Persistence --------------------------------------------------------
 
+  /// Leaves the result for the app to add to its history. Written here
+  /// because the app may not be open when the run ends. Very short stopped
+  /// runs (accidental starts) are not kept.
+  Future<void> _saveRecord({
+    required bool finished,
+    required int elapsedMs,
+  }) async {
+    if (_recorded) return;
+    if (!finished && elapsedMs < minRecordMs) return;
+    _recorded = true;
+    final distance = _tracker?.distanceAt(_nowMs);
+    final record = RunRecord(
+      id: '$_runId',
+      startedAtMs: _runId,
+      name: _programName,
+      finished: finished,
+      durationMs: elapsedMs,
+      distanceM: distance?.round(),
+      splits: _engine.splits(elapsedMs: elapsedMs, distanceM: distance),
+    );
+    try {
+      await FlutterForegroundTask.saveData(
+        key: '$runRecordKeyPrefix$_runId',
+        value: jsonEncode(record.toJson()),
+      );
+      FlutterForegroundTask.sendDataToMain({'type': TaskMessage.record});
+    } catch (e) {
+      debugPrint('WorkoutTaskHandler: saving the record failed: $e');
+    }
+  }
+
   Future<Map<String, Object?>?> _readState() async {
     final raw = await FlutterForegroundTask.getData<String>(
       key: workoutStateKey,
@@ -433,6 +479,7 @@ class WorkoutTaskHandler extends TaskHandler {
         'engine': _engine.toJson(),
         'tracker': _tracker?.toJson(),
         'userPaused': _userPaused,
+        'runId': _runId,
       }),
     );
   }

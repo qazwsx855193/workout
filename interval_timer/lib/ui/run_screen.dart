@@ -7,6 +7,7 @@ import '../service/screen_awake.dart';
 import '../service/workout_controller.dart';
 import '../workout/workout_plan.dart';
 import 'palette.dart';
+import 'run_summary.dart';
 
 class RunScreen extends StatelessWidget {
   const RunScreen({super.key, required this.controller});
@@ -109,6 +110,8 @@ class RunScreen extends StatelessWidget {
                           Text(
                             s.hasDistance
                                 ? '${formatDuration(s.elapsedMs ~/ 1000)}・${formatDistance(s.distanceM)}'
+                                : s.gps != GpsStatus.off
+                                ? '全程剩 ${formatDuration(s.totalRemainingSec)}・${formatDistance(s.distanceM)}'
                                 : '全程剩 ${formatDuration(s.totalRemainingSec)}',
                             key: const Key('runTotal'),
                             style: TextStyle(
@@ -134,7 +137,10 @@ class RunScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       _Bar(value: s.totalProgress, color: fg, height: 4),
-                      if (s.hasDistance && s.gps != GpsStatus.ok && !waiting)
+                      // Any run recording distance, with or without distance steps.
+                      if (s.gps != GpsStatus.off &&
+                          s.gps != GpsStatus.ok &&
+                          !waiting)
                         _GpsBadge(status: s.gps, color: faint),
                       const Spacer(flex: 2),
                       Text(
@@ -427,47 +433,68 @@ class DoneScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final record = controller.lastRecord;
     final s = controller.snapshot;
+    final stoppedEarly = record != null && !record.finished;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Spacer(),
-                const Text(
-                  '完成',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 72,
-                    fontWeight: FontWeight.w900,
-                    color: Palette.work,
-                    letterSpacing: 8,
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.only(top: 48, bottom: 16),
+                    children: [
+                      Text(
+                        stoppedEarly ? '已結束' : '完成',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 64,
+                          fontWeight: FontWeight.w900,
+                          color: stoppedEarly ? Palette.text : Palette.work,
+                          letterSpacing: 8,
+                        ),
+                      ),
+                      if (record != null) ...[
+                        if (record.name.isNotEmpty)
+                          Text(
+                            record.name,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              color: Palette.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        const SizedBox(height: 28),
+                        RunSummaryView(record: record),
+                      ] else if (s != null)
+                        // The record is still on its way from the service.
+                        Text(
+                          [
+                            if (controller.runningName.isNotEmpty)
+                              controller.runningName,
+                            if (s.hasDistance) ...[
+                              formatDistance(s.distanceM),
+                              formatDuration(s.elapsedMs ~/ 1000),
+                            ] else
+                              formatDuration(s.totalMs ~/ 1000),
+                          ].join('・'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            color: Palette.muted,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                if (s != null)
-                  Text(
-                    [
-                      if (controller.runningName.isNotEmpty)
-                        controller.runningName,
-                      if (s.hasDistance) ...[
-                        formatDistance(s.distanceM),
-                        formatDuration(s.elapsedMs ~/ 1000),
-                      ] else
-                        formatDuration(s.totalMs ~/ 1000),
-                    ].join('・'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      color: Palette.muted,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabular,
-                    ),
-                  ),
-                const Spacer(),
                 SizedBox(
                   height: 64,
                   child: FilledButton(
