@@ -6,6 +6,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../workout/backup.dart';
 import '../workout/blocks.dart';
 import '../workout/run_record.dart';
 import '../workout/workout_engine.dart';
@@ -366,6 +367,39 @@ class WorkoutController extends ChangeNotifier {
       jsonEncode([for (final w in _workouts) w.toJson()]),
     );
     notifyListeners();
+  }
+
+  /// Everything to keep when changing phones.
+  AppBackup exportBackup() => AppBackup(
+    exportedAtMs: DateTime.now().millisecondsSinceEpoch,
+    config: _config,
+    workouts: _workouts,
+    history: _history,
+  );
+
+  /// Reads a backup file, or null if it isn't one.
+  AppBackup? readBackup(List<int> bytes) =>
+      AppBackup.decode(bytes, maxWorkouts: maxWorkouts, maxHistory: maxHistory);
+
+  /// Adds a backup's workouts and runs to the ones here (nothing is
+  /// deleted) and takes its basic interval settings.
+  BackupMerge importBackup(AppBackup backup) {
+    final merge = mergeBackup(
+      workouts: _workouts,
+      history: _history,
+      incoming: backup,
+      maxWorkouts: maxWorkouts,
+      maxHistory: maxHistory,
+    );
+    _workouts = merge.workouts;
+    _history = merge.history;
+    _prefs?.setString(
+      _workoutsKey,
+      jsonEncode([for (final w in _workouts) w.toJson()]),
+    );
+    _saveHistory();
+    updateConfig(backup.config);
+    return merge;
   }
 
   /// Plays the metronome on the settings screen at the current BPM and

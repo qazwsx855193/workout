@@ -7,6 +7,7 @@ import '../workout/blocks.dart';
 import '../workout/run_record.dart';
 import '../workout/templates.dart';
 import '../workout/workout_plan.dart';
+import 'backup_screen.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
 import 'palette.dart';
@@ -68,7 +69,15 @@ class _SetupScreenState extends State<SetupScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _PageTabs(page: _page, onTap: _goTo),
+              _PageTabs(
+                page: _page,
+                onTap: _goTo,
+                onBackup: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BackupScreen(controller: widget.controller),
+                  ),
+                ),
+              ),
               Expanded(
                 child: PageView(
                   controller: _pages,
@@ -95,13 +104,18 @@ class _SetupScreenState extends State<SetupScreen> {
 }
 
 class _PageTabs extends StatelessWidget {
-  const _PageTabs({required this.page, required this.onTap});
+  const _PageTabs({
+    required this.page,
+    required this.onTap,
+    required this.onBackup,
+  });
 
   static const _titles = [basicIntervalName, '我的課表', '紀錄'];
   static const _keys = [Key('tabBasic'), Key('tabWorkouts'), Key('tabHistory')];
 
   final int page;
   final ValueChanged<int> onTap;
+  final VoidCallback onBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -143,6 +157,13 @@ class _PageTabs extends StatelessWidget {
                 ),
               ),
             ),
+          const Spacer(),
+          IconButton(
+            key: const Key('openBackup'),
+            tooltip: '資料備份',
+            onPressed: onBackup,
+            icon: const Icon(Icons.backup_outlined, color: Palette.muted),
+          ),
         ],
       ),
     );
