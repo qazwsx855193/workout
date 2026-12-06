@@ -166,7 +166,7 @@ void main() {
       expect(p.metronomeWindows(leadInMs: 650), isEmpty);
     });
 
-    test('plays in run phases only, after lead-in, until countdown', () {
+    test('plays in run phases only, after lead-in, through countdown', () {
       // 120 bpm = 500 ms per beat; a 650 ms lead-in rounds up to 2 beats.
       final p = WorkoutPlan(
         const WorkoutConfig(
@@ -180,12 +180,12 @@ void main() {
       );
       expect(p.beatMs, 500);
       expect(p.metronomeWindows(leadInMs: 650), const [
-        MetronomeWindow(11000, 37000),
-        MetronomeWindow(61000, 87000),
+        MetronomeWindow(11000, 40000),
+        MetronomeWindow(61000, 90000),
       ]);
     });
 
-    test('run phase too short for a window is skipped', () {
+    test('run phase shorter than the lead-in is skipped', () {
       final p = WorkoutPlan(
         const WorkoutConfig(
           prepSec: 0,
@@ -196,11 +196,11 @@ void main() {
           bpm: 60,
         ),
       );
-      // Window would be [1000, 2000): 5 s run minus 3 s countdown.
+      // 60 bpm: a 650 ms lead-in rounds up to 1 beat, so [1000, 5000).
       expect(p.metronomeWindows(leadInMs: 650), const [
-        MetronomeWindow(1000, 2000),
+        MetronomeWindow(1000, 5000),
       ]);
-      expect(p.metronomeWindows(leadInMs: 2500), isEmpty);
+      expect(p.metronomeWindows(leadInMs: 5000), isEmpty);
     });
   });
 

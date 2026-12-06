@@ -361,8 +361,9 @@ class WorkoutPlan {
   double get beatMs => 60000 / config.bpm;
 
   /// When the metronome plays: inside each run phase, from the first beat
-  /// after the start signal ([leadInMs] long) until the countdown ticks
-  /// begin. Empty when the metronome is off or a run phase is too short.
+  /// after the start signal ([leadInMs] long) until the phase ends. It keeps
+  /// going through the 3-2-1 countdown, which the user asked for. Empty when
+  /// the metronome is off or a run phase is shorter than the lead-in.
   List<MetronomeWindow> metronomeWindows({required int leadInMs}) {
     if (!config.metronomeOn) return const [];
     final beat = beatMs;
@@ -371,7 +372,7 @@ class WorkoutPlan {
     for (final seg in segments) {
       if (seg.phase != Phase.work) continue;
       final start = seg.startMs + (leadBeats * beat).round();
-      final end = seg.endMs - countdownBeeps * 1000;
+      final end = seg.endMs;
       if (end > start) result.add(MetronomeWindow(start, end));
     }
     return result;
