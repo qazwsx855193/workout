@@ -72,4 +72,37 @@ void main() {
 
     expect(controller.workoutById(id), isNull);
   });
+
+  testWidgets('swipe left deletes a step, undo restores it', (tester) async {
+    final (controller, id) = await pumpEditor(tester);
+    final before = controller.workoutById(id)!.blocks.length;
+
+    await tester.drag(find.text('熱身'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('swipeDelete')));
+    await tester.pumpAndSettle();
+    expect(controller.workoutById(id)!.blocks.length, before - 1);
+    expect(find.text('已刪除「熱身」'), findsOneWidget);
+
+    tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+    await tester.pumpAndSettle();
+    final blocks = controller.workoutById(id)!.blocks;
+    expect(blocks.length, before);
+    expect((blocks.first as StepBlock).phase.name, 'warmup');
+  });
+
+  testWidgets('swiping a step inside a repeat deletes only that step', (
+    tester,
+  ) async {
+    final (controller, id) = await pumpEditor(tester);
+
+    await tester.drag(find.text('休息'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('swipeDelete')));
+    await tester.pumpAndSettle();
+
+    final repeat = controller.workoutById(id)!.blocks[1] as RepeatBlock;
+    expect(repeat.children, hasLength(1));
+    expect(find.text('已刪除「休息」'), findsOneWidget);
+  });
 }

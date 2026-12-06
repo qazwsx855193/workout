@@ -8,6 +8,7 @@ import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_sheets.dart';
 import 'palette.dart';
+import 'swipe_action.dart';
 
 /// Edits one saved workout. Every change is saved immediately.
 class WorkoutEditorScreen extends StatelessWidget {
@@ -326,7 +327,37 @@ class _BlockActions {
   void replace(List<int> path, Block block) =>
       editBlocks((b) => replaceBlock(b, path, block));
 
-  void remove(List<int> path) => editBlocks((b) => removeBlock(b, path));
+  /// Removes a block and offers to undo it.
+  void remove(List<int> path) {
+    List<Block>? before;
+    editBlocks((b) {
+      before = b;
+      return removeBlock(b, path);
+    });
+    final snapshot = before;
+    if (snapshot == null) return;
+    final removed = childrenAt(
+      snapshot,
+      path.sublist(0, path.length - 1),
+    )[path.last];
+    final name = switch (removed) {
+      StepBlock() => phaseLabel(removed.phase),
+      RepeatBlock() => '重複 × ${removed.count}',
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          // Float above the pinned start button.
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+          content: Text('已刪除「$name」'),
+          action: SnackBarAction(
+            label: '復原',
+            onPressed: () => editBlocks((_) => snapshot),
+          ),
+        ),
+      );
+  }
 
   void duplicate(List<int> path) => editBlocks((b) => duplicateBlock(b, path));
 
@@ -365,21 +396,25 @@ class _BlockList extends StatelessWidget {
           Padding(
             key: ValueKey(blocks[i].id),
             padding: const EdgeInsets.only(bottom: 8),
-            child: switch (blocks[i]) {
-              final StepBlock s => _StepTile(
-                step: s,
-                index: i,
-                path: [...parentPath, i],
-                actions: actions,
-              ),
-              final RepeatBlock r => _RepeatTile(
-                repeat: r,
-                index: i,
-                path: [...parentPath, i],
-                depth: depth,
-                actions: actions,
-              ),
-            },
+            child: SwipeToDelete(
+              borderRadius: blocks[i] is RepeatBlock ? 18 : 14,
+              onDelete: () => actions.remove([...parentPath, i]),
+              child: switch (blocks[i]) {
+                final StepBlock s => _StepTile(
+                  step: s,
+                  index: i,
+                  path: [...parentPath, i],
+                  actions: actions,
+                ),
+                final RepeatBlock r => _RepeatTile(
+                  repeat: r,
+                  index: i,
+                  path: [...parentPath, i],
+                  depth: depth,
+                  actions: actions,
+                ),
+              },
+            ),
           ),
       ],
     );
@@ -515,7 +550,11 @@ class _RepeatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Palette.surface.withValues(alpha: 0.45),
+        // Opaque, so the swipe-to-delete background never shows through.
+        color: Color.alphaBlend(
+          Palette.surface.withValues(alpha: 0.45),
+          Palette.background,
+        ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Palette.divider, width: 1.5),
       ),
