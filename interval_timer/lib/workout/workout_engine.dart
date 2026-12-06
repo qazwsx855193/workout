@@ -1,0 +1,379 @@
+/// Runs a workout step by step. Timed steps end on the clock, distance
+/// steps end when enough distance is covered, so the timeline is built as it
+/// goes rather than planned up front.
+///
+/// For workouts without distance steps the engine produces exactly the cues,
+/// metronome windows and snapshots of the static [WorkoutPlan] (tests hold it
+/// to that): boundaries of timed steps are computed from the previous
+/// boundary, never from when a tick happened to notice them.
+library;
+
+import 'workout_plan.dart';
+
+/// One step as the engine runs it: prep plus the program's steps.
+class EngineSegment {
+  const EngineSegment({
+    required this.phase,
+    this.durationMs = 0,
+    this.distanceM,
+    this.bpm,
+    this.label = '',
+  });
+
+  final Phase phase;
+  final int durationMs;
+  final int? distanceM;
+  final int? bpm;
+  final String label;
+
+  bool get isDistance => distanceM != null;
+
+  /// Rough length in milliseconds for overall progress: distance steps
+  /// count at 6:00/km.
+  int get weightMs =>
+      isDistance ? distanceM! * WorkoutEngine.assumedMsPerMetre : durationMs;
+}
+
+/// What the metronome should do right now.
+class MetronomeTarget {
+  const MetronomeTarget({
+    required this.key,
+    required this.bpm,
+    required this.phaseMs,
+  });
+
+  /// Identifies the step, so a change of step restarts the player.
+  final int key;
+  final int bpm;
+
+  /// Time since the beat grid's origin, to seek into the loop.
+  final int phaseMs;
+}
+
+class WorkoutEngine {
+  WorkoutEngine(this.program, {this.leadInMs = 0})
+    : segments = _buildSegments(program) {
+    _firstDistance = segments.indexWhere((s) => s.isDistance);
+    if (_firstDistance >= 0) {
+      // Everything before the first distance step is timed, so its start is
+      // known in advance. Hold just before its countdown would begin.
+      var start = 0;
+      for (var i = 0; i < _firstDistance; i++) {
+        start += segments[i].durationMs;
+      }
+      _gateMs = start - WorkoutPlan.countdownBeeps * 1000;
+      if (_gateMs! < 0) _gateMs = 0;
+    }
+    _totalWeightMs = segments.fold(0, (t, s) => t + s.weightMs);
+  }
+
+  static const assumedMsPerMetre = 360;
+
+  /// Distance thresholds for [DistanceCue.meters].
+  static const meterCues = [30, 20, 10];
+
+  /// Seconds-mode beeps are never closer together than this.
+  static const minTickGapMs = 700;
+
+  final WorkoutProgram program;
+  final List<EngineSegment> segments;
+
+  /// Length of the start signal; the metronome's first beat waits for it.
+  final int leadInMs;
+
+  late final int _firstDistance;
+  int? _gateMs;
+  bool _gateReleased = false;
+  late final int _totalWeightMs;
+
+  int _index = 0;
+  int _segStartMs = 0;
+  double _segStartDistance = 0;
+
+  /// Cues at or before this time have been handled.
+  int _processedMs = -1;
+  bool _started = false;
+  bool _finished = false;
+  int _segTicks = 0;
+  int? _lastTickMs;
+
+  bool get finished => _finished;
+  int get index => _index;
+  bool get hasDistance => _firstDistance >= 0;
+
+  static List<EngineSegment> _buildSegments(WorkoutProgram p) => [
+    if (p.prepSec > 0)
+      EngineSegment(phase: Phase.prep, durationMs: p.prepSec * 1000),
+    for (final s in p.steps.take(Limits.maxSteps))
+      if (s.isDistance)
+        EngineSegment(
+          phase: s.phase,
+          distanceM: s.distanceM,
+          bpm: s.bpm,
+          label: s.label,
+        )
+      else if (s.durationSec > 0)
+        EngineSegment(
+          phase: s.phase,
+          durationMs: s.durationSec * 1000,
+          bpm: s.bpm,
+          label: s.label,
+        ),
+  ];
+
+  Set<int> get bpms => {
+    for (final s in segments)
+      if (s.bpm != null) s.bpm!,
+  };
+
+  // --- GPS gate ---------------------------------------------------------
+
+  /// Elapsed time at which the run holds for GPS, while not released.
+  int? get gateMs => _gateReleased ? null : _gateMs;
+
+  /// Whether the run must hold at [elapsedMs] (GPS not released yet).
+  bool isHeldAt(int elapsedMs) {
+    final g = gateMs;
+    return g != null && elapsedMs >= g;
+  }
+
+  void releaseGate() => _gateReleased = true;
+
+  // --- Advancing ----------------------------------------------------------
+
+  /// Moves the run forward to [elapsedMs] with [distanceM] covered so far and
+  /// returns the cues that became due, in order. [speedMps] drives the
+  /// seconds-mode countdown of distance steps. With [emit] false the state
+  /// advances silently (used when restoring after a restart).
+  List<Cue> advance(
+    int elapsedMs,
+    double distanceM, {
+    double speedMps = 0,
+    bool emit = true,
+  }) {
+    final out = <Cue>[];
+    if (_finished || segments.isEmpty) return out;
+    var t = elapsedMs;
+    final g = gateMs;
+    if (g != null && t >= g) t = g - 1;
+    if (t < 0) return out;
+
+    void add(int at, CueType type) {
+      if (emit && at > _processedMs) out.add(Cue(at, type));
+    }
+
+    if (!_started) {
+      _started = true;
+      if (segments.first.phase != Phase.prep) {
+        add(0, WorkoutPlan.startCueFor(segments.first.phase));
+      }
+    }
+
+    while (!_finished) {
+      final seg = segments[_index];
+      if (!seg.isDistance) {
+        final end = _segStartMs + seg.durationMs;
+        for (var k = WorkoutPlan.countdownBeeps; k >= 1; k--) {
+          final at = end - k * 1000;
+          if (at > _segStartMs && at <= t) add(at, CueType.tick);
+        }
+        if (t < end) break;
+        _enterNext(end, distanceM, add);
+      } else {
+        final remaining = seg.distanceM! - (distanceM - _segStartDistance);
+        if (remaining <= 0) {
+          _enterNext(t, distanceM, add);
+          continue;
+        }
+        _distanceTicks(seg, remaining, t, speedMps, add);
+        break;
+      }
+    }
+    if (t > _processedMs) _processedMs = t;
+    return out;
+  }
+
+  void _distanceTicks(
+    EngineSegment seg,
+    double remaining,
+    int t,
+    double speedMps,
+    void Function(int, CueType) add,
+  ) {
+    switch (program.distanceCue) {
+      case DistanceCue.meters:
+        // Only thresholds shorter than the step itself.
+        final due = meterCues
+            .where((m) => m < seg.distanceM!)
+            .where((m) => remaining <= m)
+            .length;
+        while (_segTicks < due) {
+          _segTicks++;
+          add(t, CueType.tick);
+        }
+      case DistanceCue.seconds:
+        if (speedMps <= 0) return;
+        // Not right after the start signal.
+        if (t - _segStartMs < 1000) return;
+        final predictedSec = remaining / speedMps;
+        final due = [3, 2, 1].where((k) => predictedSec <= k).length;
+        final last = _lastTickMs;
+        if (_segTicks < due && (last == null || t - last >= minTickGapMs)) {
+          _segTicks++;
+          _lastTickMs = t;
+          add(t, CueType.tick);
+        }
+    }
+  }
+
+  void _enterNext(int atMs, double distanceM, void Function(int, CueType) add) {
+    _index++;
+    _segTicks = 0;
+    _lastTickMs = null;
+    if (_index >= segments.length) {
+      _index = segments.length - 1;
+      _finished = true;
+      _segStartMs = atMs;
+      add(atMs, CueType.finish);
+      return;
+    }
+    _segStartMs = atMs;
+    _segStartDistance = distanceM;
+    add(atMs, WorkoutPlan.startCueFor(segments[_index].phase));
+  }
+
+  // --- Metronome ----------------------------------------------------------
+
+  /// The metronome to play at [elapsedMs], or null for silence. Inside a step
+  /// with a tempo it starts on the first beat after the start signal and
+  /// keeps going until the step ends, through the countdown.
+  MetronomeTarget? metronomeAt(int elapsedMs) {
+    if (_finished || segments.isEmpty) return null;
+    final seg = segments[_index];
+    final bpm = seg.bpm;
+    if (bpm == null) return null;
+    final beat = 60000 / bpm;
+    final start = _segStartMs + ((leadInMs / beat).ceil() * beat).round();
+    if (elapsedMs < start) return null;
+    if (!seg.isDistance && elapsedMs >= _segStartMs + seg.durationMs) {
+      return null;
+    }
+    return MetronomeTarget(key: _index, bpm: bpm, phaseMs: elapsedMs - start);
+  }
+
+  // --- Snapshot -----------------------------------------------------------
+
+  WorkoutSnapshot snapshot(
+    int elapsedMs, {
+    double distanceM = 0,
+    double speedMps = 0,
+    bool paused = false,
+    GpsStatus gps = GpsStatus.off,
+  }) {
+    final seg = segments[_index];
+    final next = _index + 1 < segments.length ? segments[_index + 1] : null;
+    final status = _finished
+        ? RunStatus.finished
+        : isHeldAt(elapsedMs) && !paused
+        ? RunStatus.waitingGps
+        : paused
+        ? RunStatus.paused
+        : RunStatus.running;
+    final t = _finished ? _segStartMs : elapsedMs;
+    final segElapsed = (t - _segStartMs).clamp(0, 1 << 31);
+
+    int segRemainingMs;
+    int segDurationMs;
+    int? remainingM;
+    double segFraction;
+    if (_finished) {
+      segRemainingMs = 0;
+      segDurationMs = seg.durationMs;
+      segFraction = 1;
+    } else if (seg.isDistance) {
+      final covered = (distanceM - _segStartDistance).clamp(
+        0.0,
+        seg.distanceM!.toDouble(),
+      );
+      final left = seg.distanceM! - covered;
+      remainingM = left.ceil();
+      segFraction = covered / seg.distanceM!;
+      segRemainingMs = speedMps > 0 ? (left / speedMps * 1000).round() : 0;
+      segDurationMs = 0;
+    } else {
+      final end = _segStartMs + seg.durationMs;
+      segRemainingMs = (end - t).clamp(0, seg.durationMs);
+      segDurationMs = seg.durationMs;
+      segFraction = seg.durationMs == 0
+          ? 1
+          : 1 - segRemainingMs / seg.durationMs;
+    }
+
+    // Overall progress: exact time for timed workouts, weighted otherwise.
+    var doneWeight = 0.0;
+    for (var i = 0; i < _index; i++) {
+      doneWeight += segments[i].weightMs;
+    }
+    doneWeight += _finished ? seg.weightMs : seg.weightMs * segFraction;
+    final totalRemaining = hasDistance
+        ? (_totalWeightMs - doneWeight).round()
+        : (_totalWeightMs - t).clamp(0, _totalWeightMs);
+
+    return WorkoutSnapshot(
+      status: status,
+      phase: seg.phase,
+      label: seg.label,
+      bpm: seg.bpm,
+      segmentRemainingMs: segRemainingMs,
+      segmentDurationMs: segDurationMs,
+      totalRemainingMs: _finished ? 0 : totalRemaining,
+      totalMs: _totalWeightMs,
+      nextPhase: next?.phase,
+      nextDurationMs: next?.durationMs ?? 0,
+      nextDistanceM: next?.distanceM,
+      hasDistance: hasDistance,
+      elapsedMs: t,
+      segmentElapsedMs: segElapsed,
+      segmentRemainingM: remainingM,
+      segmentDistanceM: seg.distanceM,
+      distanceM: distanceM.floor(),
+      paceSecPerKm: speedMps > 0 ? (1000 / speedMps).round() : null,
+      gps: gps,
+    );
+  }
+
+  // --- Persistence ----------------------------------------------------------
+
+  Map<String, Object?> toJson() => {
+    'index': _index,
+    'segStartMs': _segStartMs,
+    'segStartDistance': _segStartDistance,
+    'processedMs': _processedMs,
+    'started': _started,
+    'finished': _finished,
+    'gateReleased': _gateReleased,
+    'segTicks': _segTicks,
+  };
+
+  /// Restores state saved by [toJson]. Returns false if it doesn't fit this
+  /// program, in which case the caller fast-forwards from the start.
+  bool restore(Object? json) {
+    if (json is! Map) return false;
+    final index = json['index'];
+    final segStart = json['segStartMs'];
+    final segDist = json['segStartDistance'];
+    final processed = json['processedMs'];
+    if (index is! int || index < 0 || index >= segments.length) return false;
+    if (segStart is! int || processed is! int || segDist is! num) return false;
+    _index = index;
+    _segStartMs = segStart;
+    _segStartDistance = segDist.toDouble();
+    _processedMs = processed;
+    _started = json['started'] == true;
+    _finished = json['finished'] == true;
+    _gateReleased = json['gateReleased'] == true;
+    final ticks = json['segTicks'];
+    _segTicks = ticks is int ? ticks : 0;
+    return true;
+  }
+}

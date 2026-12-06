@@ -3,15 +3,20 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../workout/blocks.dart';
+import '../workout/workout_engine.dart';
 import '../workout/workout_plan.dart';
 import 'metronome_player.dart';
 import 'protocol.dart';
 import 'workout_task_handler.dart';
 
 enum AppMode { setup, running, done }
+
+/// Why a workout didn't start.
+enum StartProblem { locationDenied, locationBlocked, locationOff }
 
 /// UI-isolate side of the workout: edits the config, starts and controls the
 /// foreground service, and mirrors the snapshots it sends back.
@@ -274,22 +279,26 @@ class WorkoutController extends ChangeNotifier {
   }
 
   /// Starts the home screen's basic interval.
-  Future<void> start() => _startProgram(basicIntervalProgram(_config));
+  Future<StartProblem?> start() => _startProgram(basicIntervalProgram(_config));
 
-  /// Starts a saved custom workout.
-  Future<void> startWorkout(CustomWorkout workout) async {
-    if (!workout.canRun) return;
-    await _startProgram(
+  /// Starts a saved custom workout. Returns why it couldn't start, if so.
+  Future<StartProblem?> startWorkout(CustomWorkout workout) async {
+    if (!workout.canRun) return null;
+    return _startProgram(
       workout.toProgram(metronomeVolume: _config.metronomeVolume),
     );
   }
 
-  Future<void> _startProgram(WorkoutProgram program) async {
-    if (_starting || _mode == AppMode.running) return;
+  Future<StartProblem?> _startProgram(WorkoutProgram program) async {
+    if (_starting || _mode == AppMode.running) return null;
     _starting = true;
     notifyListeners();
     await stopPreview();
     try {
+      if (program.hasDistance) {
+        final problem = await _checkLocation();
+        if (problem != null) return problem;
+      }
       await _requestPermissions();
       await FlutterForegroundTask.saveData(
         key: workoutStateKey,
@@ -297,10 +306,14 @@ class WorkoutController extends ChangeNotifier {
       );
       _runningName = program.name;
       await _prefs?.setString(_runningNameKey, program.name);
-      final plan = WorkoutPlan(program);
-      _snapshot = plan.snapshotAt(0);
+      _snapshot = WorkoutEngine(program).snapshot(0);
       final result = await FlutterForegroundTask.startService(
         serviceId: _serviceId,
+        // Location only when needed: it requires the permission.
+        serviceTypes: [
+          ForegroundServiceTypes.mediaPlayback,
+          if (program.hasDistance) ForegroundServiceTypes.location,
+        ],
         notificationTitle: notificationTitle(_snapshot!),
         notificationText: notificationText(_snapshot!),
         notificationButtons: notificationButtons(_snapshot!),
@@ -312,9 +325,43 @@ class WorkoutController extends ChangeNotifier {
         debugPrint('WorkoutController: start failed: $result');
         _snapshot = null;
       }
+      return null;
     } finally {
       _starting = false;
       notifyListeners();
+    }
+  }
+
+  Future<StartProblem?> _checkLocation() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.deniedForever) {
+        return StartProblem.locationBlocked;
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.unableToDetermine) {
+        return StartProblem.locationDenied;
+      }
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        return StartProblem.locationOff;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('WorkoutController: location check failed: $e');
+      return StartProblem.locationDenied;
+    }
+  }
+
+  /// Opens the settings page that fixes [problem].
+  Future<void> openSettingsFor(StartProblem problem) async {
+    switch (problem) {
+      case StartProblem.locationOff:
+        await Geolocator.openLocationSettings();
+      case StartProblem.locationDenied || StartProblem.locationBlocked:
+        await Geolocator.openAppSettings();
     }
   }
 
@@ -326,6 +373,10 @@ class WorkoutController extends ChangeNotifier {
 
   void pause() =>
       FlutterForegroundTask.sendDataToTask({'cmd': TaskCommand.pause});
+
+  /// Starts the distance step without waiting for a GPS fix.
+  void skipGps() =>
+      FlutterForegroundTask.sendDataToTask({'cmd': TaskCommand.skipGps});
 
   void resume() =>
       FlutterForegroundTask.sendDataToTask({'cmd': TaskCommand.resume});

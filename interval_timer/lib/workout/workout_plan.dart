@@ -1,4 +1,4 @@
-/// Pure-Dart workout engine: programs, timeline, audio cues, metronome
+/// Pure-Dart workout model: programs, static timeline, audio cues, metronome
 /// windows and snapshots. No Flutter or plugin imports, so it runs in any
 /// isolate and in plain unit tests.
 library;
@@ -19,7 +19,27 @@ enum CueType {
   finish,
 }
 
-enum RunStatus { running, paused, finished }
+/// [waitingGps]: held before the first distance step until GPS has a fix.
+enum RunStatus { running, paused, waitingGps, finished }
+
+/// How the last moments of a distance step are counted down: three beeps at
+/// the predicted last 3 seconds (from current pace), or one beep each at
+/// 30, 20 and 10 m left.
+enum DistanceCue { seconds, meters }
+
+enum GpsStatus {
+  /// The workout has no distance steps; GPS is not used.
+  off,
+
+  /// No usable fix yet.
+  searching,
+
+  /// Fixes are arriving.
+  ok,
+
+  /// No usable fix for a while (e.g. under a bridge); distance is estimated.
+  lost,
+}
 
 /// Shared limits for durations and metronome settings.
 abstract final class Limits {
@@ -36,8 +56,16 @@ abstract final class Limits {
   /// Upper bound on flattened steps, so nested repeats can't explode.
   static const maxSteps = 1000;
 
+  /// Distances are multiples of this many metres.
+  static const distanceStepM = 50;
+  static const minDistanceM = 50;
+  static const maxDistanceM = 50000;
+
   static int snap(int sec) =>
       ((sec + secondStep ~/ 2) ~/ secondStep) * secondStep;
+
+  static int snapDistance(int m) =>
+      ((m + distanceStepM ~/ 2) ~/ distanceStepM) * distanceStepM;
 }
 
 /// The quick "basic interval" settings on the home screen.
@@ -197,12 +225,20 @@ class PlannedStep {
   const PlannedStep({
     required this.phase,
     required this.durationSec,
+    this.distanceM,
     this.bpm,
     this.label = '',
   });
 
   final Phase phase;
+
+  /// Length of a timed step; 0 for a distance step.
   final int durationSec;
+
+  /// Set for a distance step: it ends after this many metres.
+  final int? distanceM;
+
+  bool get isDistance => distanceM != null;
 
   /// Metronome tempo for this step; null when the metronome is off.
   final int? bpm;
@@ -213,6 +249,7 @@ class PlannedStep {
   Map<String, Object?> toJson() => {
     'p': phase.name,
     's': durationSec,
+    if (distanceM != null) 'm': distanceM,
     if (bpm != null) 'b': bpm,
     if (label.isNotEmpty) 'l': label,
   };
@@ -223,12 +260,20 @@ class PlannedStep {
     final s = json['s'];
     final b = json['b'];
     final l = json['l'];
-    if (p is! String || s is! int) return null;
+    final m = json['m'];
+    if (p is! String) return null;
     final phase = Phase.values.asNameMap()[p];
     if (phase == null || phase == Phase.prep) return null;
+    final distance = m is int
+        ? m.clamp(Limits.minDistanceM, Limits.maxDistanceM)
+        : null;
+    if (distance == null && s is! int) return null;
     return PlannedStep(
       phase: phase,
-      durationSec: s.clamp(1, Limits.maxStepSec),
+      durationSec: distance != null
+          ? 0
+          : (s as int).clamp(1, Limits.maxStepSec),
+      distanceM: distance,
       bpm: b is int ? b.clamp(Limits.minBpm, Limits.maxBpm) : null,
       label: l is String ? l : '',
     );
@@ -242,19 +287,27 @@ class WorkoutProgram {
     required this.prepSec,
     required this.steps,
     this.metronomeVolume = 60,
+    this.distanceCue = DistanceCue.seconds,
   });
 
   final String name;
   final int prepSec;
   final List<PlannedStep> steps;
   final int metronomeVolume;
+  final DistanceCue distanceCue;
 
+  bool get hasDistance => steps.any((s) => s.isDistance);
+
+  /// Prep plus every timed step; distance steps are not included.
   int get totalSec => prepSec + steps.fold(0, (t, s) => t + s.durationSec);
+
+  int get totalDistanceM => steps.fold(0, (t, s) => t + (s.distanceM ?? 0));
 
   Map<String, Object?> toJson() => {
     'name': name,
     'prepSec': prepSec,
     'volume': metronomeVolume,
+    'distanceCue': distanceCue.name,
     'steps': [for (final s in steps) s.toJson()],
   };
 
@@ -273,11 +326,13 @@ class WorkoutProgram {
     final name = json['name'];
     final prep = json['prepSec'];
     final volume = json['volume'];
+    final cue = DistanceCue.values.asNameMap()[json['distanceCue']];
     return WorkoutProgram(
       name: name is String ? name : '',
       prepSec: prep is int ? prep.clamp(0, Limits.maxPrepSec) : 0,
       steps: steps,
       metronomeVolume: volume is int ? volume.clamp(0, 100) : 60,
+      distanceCue: cue ?? DistanceCue.seconds,
     );
   }
 }
@@ -352,6 +407,15 @@ class WorkoutSnapshot {
     required this.totalMs,
     required this.nextPhase,
     required this.nextDurationMs,
+    this.nextDistanceM,
+    this.hasDistance = false,
+    this.elapsedMs = 0,
+    this.segmentElapsedMs = 0,
+    this.segmentRemainingM,
+    this.segmentDistanceM,
+    this.distanceM = 0,
+    this.paceSecPerKm,
+    this.gps = GpsStatus.off,
   });
 
   final RunStatus status;
@@ -366,14 +430,38 @@ class WorkoutSnapshot {
   /// Null when the current segment is the last one.
   final Phase? nextPhase;
   final int nextDurationMs;
+  final int? nextDistanceM;
+
+  /// The workout has distance steps: totals are estimates, so the run screen
+  /// shows elapsed time and distance instead of time left.
+  final bool hasDistance;
+  final int elapsedMs;
+  final int segmentElapsedMs;
+
+  /// Set while in a distance step.
+  final int? segmentRemainingM;
+  final int? segmentDistanceM;
+
+  /// Distance covered in the whole workout.
+  final int distanceM;
+  final int? paceSecPerKm;
+  final GpsStatus gps;
+
+  bool get inDistanceStep => segmentDistanceM != null;
 
   /// Whole seconds left in the segment, rounded up, so the display reads
   /// 3, 2, 1 exactly when the countdown beeps play.
   int get segmentRemainingSec => (segmentRemainingMs / 1000).ceil();
   int get totalRemainingSec => (totalRemainingMs / 1000).ceil();
 
-  double get segmentProgress =>
-      segmentDurationMs == 0 ? 1 : 1 - segmentRemainingMs / segmentDurationMs;
+  double get segmentProgress {
+    final target = segmentDistanceM;
+    if (target != null) return 1 - (segmentRemainingM ?? 0) / target;
+    return segmentDurationMs == 0
+        ? 1
+        : 1 - segmentRemainingMs / segmentDurationMs;
+  }
+
   double get totalProgress => totalMs == 0 ? 1 : 1 - totalRemainingMs / totalMs;
 
   Map<String, Object?> toJson() => {
@@ -387,6 +475,15 @@ class WorkoutSnapshot {
     'totalMs': totalMs,
     'nextPhase': nextPhase?.name,
     'nextDurationMs': nextDurationMs,
+    'nextDistanceM': nextDistanceM,
+    'hasDistance': hasDistance,
+    'elapsedMs': elapsedMs,
+    'segmentElapsedMs': segmentElapsedMs,
+    'segmentRemainingM': segmentRemainingM,
+    'segmentDistanceM': segmentDistanceM,
+    'distanceM': distanceM,
+    'paceSecPerKm': paceSecPerKm,
+    'gps': gps.name,
   };
 
   static WorkoutSnapshot? fromJson(Object? json) {
@@ -404,6 +501,15 @@ class WorkoutSnapshot {
         totalMs: json['totalMs'] as int,
         nextPhase: next == null ? null : Phase.values.byName(next as String),
         nextDurationMs: json['nextDurationMs'] as int,
+        nextDistanceM: json['nextDistanceM'] as int?,
+        hasDistance: json['hasDistance'] as bool? ?? false,
+        elapsedMs: json['elapsedMs'] as int? ?? 0,
+        segmentElapsedMs: json['segmentElapsedMs'] as int? ?? 0,
+        segmentRemainingM: json['segmentRemainingM'] as int?,
+        segmentDistanceM: json['segmentDistanceM'] as int?,
+        distanceM: json['distanceM'] as int? ?? 0,
+        paceSecPerKm: json['paceSecPerKm'] as int?,
+        gps: GpsStatus.values.asNameMap()[json['gps']] ?? GpsStatus.off,
       );
     } catch (_) {
       return null;
@@ -529,6 +635,8 @@ class WorkoutPlan {
       totalMs: totalMs,
       nextPhase: next?.phase,
       nextDurationMs: next?.durationMs ?? 0,
+      elapsedMs: clampedMs,
+      segmentElapsedMs: clampedMs - seg.startMs,
     );
   }
 }
@@ -560,6 +668,13 @@ class WorkoutClock {
     _resumedAtMs = null;
   }
 
+  /// Pauses with the elapsed time held at [ms] at most, for a hold that a
+  /// tick noticed slightly late.
+  void pauseAt(int ms) {
+    pause();
+    if (_accumulatedMs > ms) _accumulatedMs = ms < 0 ? 0 : ms;
+  }
+
   Map<String, Object?> toJson() => {
     'accumulatedMs': _accumulatedMs,
     'resumedAtMs': _resumedAtMs,
@@ -573,6 +688,22 @@ class WorkoutClock {
     _resumedAtMs = resumed is int ? resumed : null;
   }
 }
+
+/// Formats metres as "400 m" or "1.25 km".
+String formatDistance(int metres) {
+  final m = metres < 0 ? 0 : metres;
+  if (m < 1000) return '$m m';
+  var km = (m / 1000).toStringAsFixed(2);
+  if (km.contains('.')) {
+    km = km.replaceFirst(RegExp(r'0+$'), '');
+    if (km.endsWith('.')) km = km.substring(0, km.length - 1);
+  }
+  return '$km km';
+}
+
+/// Formats a pace in seconds per kilometre as m'ss".
+String formatPace(int secPerKm) =>
+    "${secPerKm ~/ 60}'${(secPerKm % 60).toString().padLeft(2, '0')}\"";
 
 /// Formats seconds as m:ss, or h:mm:ss from one hour up.
 String formatDuration(int totalSeconds) {

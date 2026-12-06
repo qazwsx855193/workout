@@ -41,22 +41,30 @@ class RunScreen extends StatelessWidget {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final paused = s.status == RunStatus.paused;
+    final waiting = s.status == RunStatus.waitingGps;
+    // Paused and waiting for GPS both mean the clock is stopped.
+    final dim = paused || waiting;
     final phaseColor = Palette.phase(s.phase);
     // While the screen is kept on, draw on black (OLED pixels off) and
     // require long presses so pocket touches can't pause or stop.
     final saver = controller.keepScreenOn;
     final bg = saver
         ? Colors.black
-        : paused
+        : dim
         ? Palette.surface
         : phaseColor;
     final fg = saver
-        ? (paused ? Palette.text : phaseColor)
-        : paused
+        ? (dim ? Palette.text : phaseColor)
+        : dim
         ? Palette.text
         : Palette.onPhase;
     final faint = saver ? Palette.muted : fg.withValues(alpha: 0.6);
-    final lightStatusBar = saver || paused;
+    final lightStatusBar = saver || dim;
+    final VoidCallback mainAction = waiting
+        ? controller.skipGps
+        : paused
+        ? controller.resume
+        : controller.pause;
 
     return _ScreenAwake(
       enabled: saver,
@@ -99,7 +107,10 @@ class RunScreen extends StatelessWidget {
                           ),
                           const SizedBox(width: 12),
                           Text(
-                            '全程剩 ${formatDuration(s.totalRemainingSec)}',
+                            s.hasDistance
+                                ? '${formatDuration(s.elapsedMs ~/ 1000)}・${formatDistance(s.distanceM)}'
+                                : '全程剩 ${formatDuration(s.totalRemainingSec)}',
+                            key: const Key('runTotal'),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
@@ -123,38 +134,76 @@ class RunScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       _Bar(value: s.totalProgress, color: fg, height: 4),
+                      if (s.hasDistance && s.gps != GpsStatus.ok && !waiting)
+                        _GpsBadge(status: s.gps, color: faint),
                       const Spacer(flex: 2),
                       Text(
-                        paused ? '已暫停' : phaseLabel(s.phase),
+                        waiting
+                            ? '等待 GPS'
+                            : paused
+                            ? '已暫停'
+                            : phaseLabel(s.phase),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 44,
                           fontWeight: FontWeight.w800,
                           letterSpacing: 6,
-                          color: paused ? phaseColor : fg,
+                          color: dim ? phaseColor : fg,
                         ),
                       ),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          formatDuration(s.segmentRemainingSec),
-                          key: const Key('remaining'),
-                          style: TextStyle(
-                            fontSize: 150,
-                            fontWeight: FontWeight.w900,
-                            height: 1.05,
+                      if (waiting)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 28),
+                          child: Icon(
+                            Icons.gps_not_fixed,
+                            key: const Key('waitingGps'),
+                            size: 120,
                             color: fg,
+                          ),
+                        )
+                      else
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            segmentLeftText(s),
+                            key: const Key('remaining'),
+                            style: TextStyle(
+                              fontSize: 150,
+                              fontWeight: FontWeight.w900,
+                              height: 1.05,
+                              color: fg,
+                              fontFeatures: tabular,
+                            ),
+                          ),
+                        ),
+                      if (s.inDistanceStep && !waiting) ...[
+                        Text(
+                          [
+                            formatDuration(s.segmentElapsedMs ~/ 1000),
+                            '配速 ${s.paceSecPerKm == null ? '--' : formatPace(s.paceSecPerKm!)}',
+                          ].join('   '),
+                          key: const Key('distanceDetail'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: faint,
                             fontFeatures: tabular,
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                      ],
                       const SizedBox(height: 12),
-                      _Bar(value: s.segmentProgress, color: fg, height: 10),
+                      _Bar(
+                        value: waiting ? 0 : s.segmentProgress,
+                        color: fg,
+                        height: 10,
+                      ),
                       const SizedBox(height: 20),
                       Text(
                         s.nextPhase == null
                             ? '最後一段'
-                            : '下一段  ${phaseLabel(s.nextPhase!)} ${formatDuration(s.nextDurationMs ~/ 1000)}',
+                            : '下一段  ${phaseLabel(s.nextPhase!)} ${s.nextDistanceM != null ? formatDistance(s.nextDistanceM!) : formatDuration(s.nextDurationMs ~/ 1000)}',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 20,
@@ -226,29 +275,29 @@ class RunScreen extends StatelessWidget {
                             child: SizedBox(
                               height: 64,
                               child: FilledButton.icon(
-                                key: const Key('pauseButton'),
-                                onPressed: saver
-                                    ? _ignoreTap
-                                    : paused
-                                    ? controller.resume
-                                    : controller.pause,
-                                onLongPress: saver
-                                    ? (paused
-                                          ? controller.resume
-                                          : controller.pause)
-                                    : null,
+                                key: Key(
+                                  waiting ? 'skipGpsButton' : 'pauseButton',
+                                ),
+                                onPressed: saver ? _ignoreTap : mainAction,
+                                onLongPress: saver ? mainAction : null,
                                 icon: Icon(
-                                  paused ? Icons.play_arrow : Icons.pause,
+                                  dim ? Icons.play_arrow : Icons.pause,
                                   size: 30,
                                 ),
-                                label: Text(paused ? '繼續' : '暫停'),
+                                label: Text(
+                                  waiting
+                                      ? '直接開始'
+                                      : paused
+                                      ? '繼續'
+                                      : '暫停',
+                                ),
                                 style: FilledButton.styleFrom(
                                   backgroundColor: saver
                                       ? Palette.surface
-                                      : paused
+                                      : dim
                                       ? phaseColor
                                       : Palette.onPhase,
-                                  foregroundColor: saver || !paused
+                                  foregroundColor: saver || !dim
                                       ? phaseColor
                                       : Palette.onPhase,
                                   shape: RoundedRectangleBorder(
@@ -314,6 +363,42 @@ class _ScreenAwakeState extends State<_ScreenAwake> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Shown while a distance workout has no usable GPS fix.
+class _GpsBadge extends StatelessWidget {
+  const _GpsBadge({required this.status, required this.color});
+
+  final GpsStatus status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final lost = status == GpsStatus.lost;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        key: const Key('gpsBadge'),
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            lost ? Icons.gps_off : Icons.gps_not_fixed,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            lost ? 'GPS 訊號中斷' : 'GPS 定位中',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Bar extends StatelessWidget {
   const _Bar({required this.value, required this.color, required this.height});
 
@@ -368,7 +453,11 @@ class DoneScreen extends StatelessWidget {
                     [
                       if (controller.runningName.isNotEmpty)
                         controller.runningName,
-                      formatDuration(s.totalMs ~/ 1000),
+                      if (s.hasDistance) ...[
+                        formatDistance(s.distanceM),
+                        formatDuration(s.elapsedMs ~/ 1000),
+                      ] else
+                        formatDuration(s.totalMs ~/ 1000),
                     ].join('・'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(

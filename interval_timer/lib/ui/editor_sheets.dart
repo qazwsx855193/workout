@@ -133,19 +133,50 @@ Future<void> showStepSheet(
           onSelectionChanged: (s) => update(current.copyWith(phase: s.first)),
         ),
         const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          key: const Key('stepKind'),
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('時間')),
+            ButtonSegment(value: true, label: Text('距離')),
+          ],
+          selected: {current.isDistance},
+          onSelectionChanged: (s) => update(
+            current.copyWith(
+              meters: () =>
+                  s.first ? StepBlock.defaultMetersFor(current.phase) : null,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         AppCard(
           child: Column(
             children: [
-              SettingRow(
-                label: '時間',
-                color: Palette.phase(current.phase),
-                value: current.sec,
-                isTime: true,
-                min: Limits.minStepSec,
-                max: Limits.maxStepSec,
-                step: Limits.secondStep,
-                onChanged: (v) => update(current.copyWith(sec: v)),
-              ),
+              if (current.isDistance)
+                SettingRow(
+                  key: const Key('stepDistance'),
+                  label: '距離',
+                  color: Palette.phase(current.phase),
+                  value: current.meters!,
+                  isTime: false,
+                  min: Limits.minDistanceM,
+                  max: Limits.maxDistanceM,
+                  step: Limits.distanceStepM,
+                  format: formatDistance,
+                  onChanged: (v) => update(current.copyWith(meters: () => v)),
+                )
+              else
+                SettingRow(
+                  key: const Key('stepTime'),
+                  label: '時間',
+                  color: Palette.phase(current.phase),
+                  value: current.sec,
+                  isTime: true,
+                  min: Limits.minStepSec,
+                  max: Limits.maxStepSec,
+                  step: Limits.secondStep,
+                  onChanged: (v) => update(current.copyWith(sec: v)),
+                ),
               const RowDivider(),
               _MetronomeRows(
                 bpm: current.bpm,

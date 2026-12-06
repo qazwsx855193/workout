@@ -47,6 +47,7 @@ class SettingRow extends StatelessWidget {
     required this.max,
     required this.step,
     required this.onChanged,
+    this.format,
   });
 
   final String label;
@@ -58,13 +59,26 @@ class SettingRow extends StatelessWidget {
   final int step;
   final ValueChanged<int> onChanged;
 
+  /// Custom display, e.g. distances; the picker then steps by [step].
+  final String Function(int)? format;
+
+  String _text(int v) => format?.call(v) ?? (isTime ? formatDuration(v) : '$v');
+
   void _bump(int direction) =>
       onChanged((value + direction * step).clamp(min, max));
 
   Future<void> _pick(BuildContext context) async {
     final sheet = isTime
         ? showTimePickerSheet(context, label, value, min, max)
-        : showNumberPickerSheet(context, label, value, min, max);
+        : showNumberPickerSheet(
+            context,
+            label,
+            value,
+            min,
+            max,
+            step: format == null ? 1 : step,
+            format: format,
+          );
     final picked = await sheet;
     if (picked != null) onChanged(picked.clamp(min, max));
   }
@@ -102,12 +116,15 @@ class SettingRow extends StatelessWidget {
               width: 96,
               height: 52,
               child: Center(
-                child: Text(
-                  isTime ? formatDuration(value) : '$value',
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: tabular,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    _text(value),
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: tabular,
+                    ),
                   ),
                 ),
               ),
@@ -277,16 +294,24 @@ Future<int?> showNumberPickerSheet(
   String title,
   int value,
   int min,
-  int max,
-) {
+  int max, {
+  int step = 1,
+  String Function(int)? format,
+}) {
+  final count = (max - min) ~/ step + 1;
   return _showPickerSheet(
     context,
     title,
-    (onChanged) => CupertinoPicker(
+    (onChanged) => CupertinoPicker.builder(
       itemExtent: 40,
-      scrollController: FixedExtentScrollController(initialItem: value - min),
-      onSelectedItemChanged: (i) => onChanged(min + i),
-      children: [for (var n = min; n <= max; n++) Center(child: Text('$n'))],
+      scrollController: FixedExtentScrollController(
+        initialItem: ((value - min) ~/ step).clamp(0, count - 1),
+      ),
+      onSelectedItemChanged: (i) => onChanged(min + i * step),
+      childCount: count,
+      itemBuilder: (context, i) => Center(
+        child: Text(format?.call(min + i * step) ?? '${min + i * step}'),
+      ),
     ),
     value,
   );

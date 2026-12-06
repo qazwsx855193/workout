@@ -4,6 +4,7 @@ import 'package:interval_timer/service/workout_controller.dart';
 import 'package:interval_timer/ui/editor_screen.dart';
 import 'package:interval_timer/ui/palette.dart';
 import 'package:interval_timer/workout/blocks.dart';
+import 'package:interval_timer/workout/workout_plan.dart';
 
 Future<(WorkoutController, String)> pumpEditor(WidgetTester tester) async {
   tester.view.physicalSize = const Size(1080, 2400);
@@ -104,5 +105,55 @@ void main() {
     final repeat = controller.workoutById(id)!.blocks[1] as RepeatBlock;
     expect(repeat.children, hasLength(1));
     expect(find.text('已刪除「休息」'), findsOneWidget);
+  });
+
+  testWidgets('a step switches to distance and back', (tester) async {
+    final (controller, id) = await pumpEditor(tester);
+    expect(find.byKey(const Key('distanceCue')), findsNothing);
+
+    await tester.tap(find.text('跑步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('距離'));
+    await tester.pumpAndSettle();
+
+    StepBlock run() =>
+        (controller.workoutById(id)!.blocks[1] as RepeatBlock).children.first
+            as StepBlock;
+    expect(run().meters, 400);
+    expect(find.byKey(const Key('stepDistance')), findsOneWidget);
+
+    // + steps by 50 m.
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('stepDistance')),
+        matching: find.byIcon(Icons.add),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(run().meters, 450);
+
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('450 m'), findsOneWidget);
+    // Prep, warm-up, 3 rests (none after the last run), cool-down + 4 × 450 m.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('editorTotal'))).data,
+      '1.8 km + 18:10',
+    );
+    expect(find.text('總量'), findsOneWidget);
+
+    // The countdown choice appears once there is a distance step.
+    await tester.ensureVisible(find.byKey(const Key('distanceCue')));
+    await tester.tap(find.text('30/20/10 m'));
+    await tester.pumpAndSettle();
+    expect(controller.workoutById(id)!.distanceCue, DistanceCue.meters);
+
+    // Back to time keeps the old duration.
+    await tester.tap(find.text('450 m'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('時間').last);
+    await tester.pumpAndSettle();
+    expect(run().meters, isNull);
+    expect(run().sec, 90);
   });
 }
