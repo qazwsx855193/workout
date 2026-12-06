@@ -33,7 +33,7 @@ class WorkoutTaskHandler extends TaskHandler {
 
   /// Progress is saved at least this often while running, so a restart
   /// loses little distance.
-  static const _saveEveryMs = 10000;
+  static const _saveEveryMs = 5000;
 
   /// The notification is refreshed at most this often unless the step or
   /// status changes.
