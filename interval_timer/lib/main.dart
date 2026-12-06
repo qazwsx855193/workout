@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'service/workout_controller.dart';
 import 'ui/palette.dart';
 import 'ui/run_screen.dart';
 import 'ui/setup_screen.dart';
+
+const _zhTW =
+    Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW');
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -48,6 +52,12 @@ class _IntervalTimerAppState extends State<IntervalTimerApp>
       title: '間歇跑',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // Traditional Chinese: localizes built-in widgets (e.g. the timer
+      // picker's labels) and makes the engine pick a Traditional Chinese
+      // sans-serif font instead of a fallback serif one.
+      locale: _zhTW,
+      supportedLocales: const [_zhTW],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) => switch (_controller.mode) {

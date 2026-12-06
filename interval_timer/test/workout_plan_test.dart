@@ -24,8 +24,18 @@ void main() {
     });
 
     test('json round trip', () {
-      const c = WorkoutConfig(prepSec: 7, workSec: 45, restSec: 15, sets: 3);
+      const c = WorkoutConfig(prepSec: 10, workSec: 45, restSec: 15, sets: 3);
       expect(WorkoutConfig.fromJson(c.toJson()), c);
+    });
+
+    test('durations snap to the 5-second grid', () {
+      final c = WorkoutConfig.fromJson(
+          {'prepSec': 7, 'workSec': 92, 'restSec': 3599, 'sets': 4});
+      expect(c.prepSec, 5);
+      expect(c.workSec, 90);
+      expect(c.restSec, WorkoutConfig.maxPhaseSec);
+      expect(c.copyWith(workSec: 2).workSec, WorkoutConfig.minWorkSec);
+      expect(c.copyWith(prepSec: 8).prepSec, 10);
     });
   });
 

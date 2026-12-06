@@ -32,9 +32,11 @@ class WorkoutConfig {
   static const defaults =
       WorkoutConfig(prepSec: 10, workSec: 90, restSec: 60, sets: 8);
 
+  /// Every phase duration is a multiple of this many seconds.
+  static const secondStep = 5;
   static const maxPrepSec = 10 * 60;
   static const minWorkSec = 5;
-  static const maxPhaseSec = 59 * 60 + 59;
+  static const maxPhaseSec = 59 * 60 + 55;
   static const minSets = 1;
   static const maxSets = 99;
 
@@ -55,11 +57,15 @@ class WorkoutConfig {
     ).clamped();
   }
 
+  /// Snaps durations to the [secondStep] grid and clamps every value into
+  /// range.
   WorkoutConfig clamped() {
+    int snap(int sec) =>
+        ((sec + secondStep ~/ 2) ~/ secondStep) * secondStep;
     return WorkoutConfig(
-      prepSec: prepSec.clamp(0, maxPrepSec),
-      workSec: workSec.clamp(minWorkSec, maxPhaseSec),
-      restSec: restSec.clamp(0, maxPhaseSec),
+      prepSec: snap(prepSec).clamp(0, maxPrepSec),
+      workSec: snap(workSec).clamp(minWorkSec, maxPhaseSec),
+      restSec: snap(restSec).clamp(0, maxPhaseSec),
       sets: sets.clamp(minSets, maxSets),
     );
   }

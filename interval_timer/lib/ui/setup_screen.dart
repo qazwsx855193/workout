@@ -209,16 +209,8 @@ class _SettingRow extends StatelessWidget {
   final int step;
   final ValueChanged<int> onChanged;
 
-  void _bump(int direction) {
-    // Snap to the step grid so +/- after a picker edit lands on round values.
-    final int next;
-    if (direction > 0) {
-      next = (value ~/ step + 1) * step;
-    } else {
-      next = value % step == 0 ? value - step : (value ~/ step) * step;
-    }
-    onChanged(next.clamp(min, max));
-  }
+  void _bump(int direction) =>
+      onChanged((value + direction * step).clamp(min, max));
 
   Future<void> _pick(BuildContext context) async {
     final sheet = isTime
@@ -412,7 +404,10 @@ Future<int?> _showTimePicker(
     title,
     (onChanged) => CupertinoTimerPicker(
       mode: CupertinoTimerPickerMode.ms,
-      initialTimerDuration: Duration(seconds: value),
+      secondInterval: WorkoutConfig.secondStep,
+      // The picker asserts the initial value sits on its interval grid.
+      initialTimerDuration: Duration(
+          seconds: value - value % WorkoutConfig.secondStep),
       onTimerDurationChanged: (d) => onChanged(d.inSeconds),
     ),
     value,
