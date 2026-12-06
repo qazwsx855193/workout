@@ -39,6 +39,8 @@ class WorkoutController extends ChangeNotifier {
 
   MetronomePlayer? _preview;
   bool _previewing = false;
+  bool _previewRest = false;
+  int? _loadedPreviewBpm;
   Timer? _previewReload;
 
   WorkoutConfig get config => _config;
@@ -123,18 +125,27 @@ class WorkoutController extends ChangeNotifier {
     _config = next;
     _prefs?.setString(_configKey, jsonEncode(next.toJson()));
 
+    // The preview follows whichever metronome (run or rest) was touched last.
+    if (next.restBpm != previous.restBpm ||
+        (next.restMetronomeOn && !previous.restMetronomeOn)) {
+      _previewRest = true;
+    } else if (next.bpm != previous.bpm ||
+        (next.metronomeOn && !previous.metronomeOn)) {
+      _previewRest = false;
+    }
+
     if (_previewing) {
-      if (!next.metronomeOn) {
+      if (!next.metronomeOn && !next.restMetronomeOn) {
         unawaited(stopPreview());
       } else {
         if (next.metronomeVolume != previous.metronomeVolume) {
           unawaited(_preview?.setVolumePercent(next.metronomeVolume));
         }
-        if (next.bpm != previous.bpm) {
+        if (_previewBpm(next) != _loadedPreviewBpm) {
           // Debounced: holding +/- changes the BPM many times a second.
           _previewReload?.cancel();
           _previewReload = Timer(const Duration(milliseconds: 250), () {
-            if (_previewing) unawaited(_preview?.load(_config.bpm));
+            if (_previewing) unawaited(_loadPreview(_previewBpm(_config)));
           });
         }
       }
@@ -151,7 +162,30 @@ class WorkoutController extends ChangeNotifier {
     while (names.contains('課表 $n')) {
       n++;
     }
-    final workout = CustomWorkout.starter(name: '課表 $n');
+    return _append(CustomWorkout.starter(name: '課表 $n'));
+  }
+
+  /// Saves the home screen's basic interval as a new workout, named after
+  /// its run time and sets, e.g. "1:30 × 8".
+  CustomWorkout saveConfigAsWorkout() {
+    final c = _config;
+    final base = '${formatDuration(c.workSec)} × ${c.sets}';
+    final names = {for (final w in _workouts) w.name};
+    var name = base;
+    for (var n = 2; names.contains(name); n++) {
+      name = '$base ($n)';
+    }
+    return _append(
+      CustomWorkout(
+        id: newBlockId(),
+        name: name,
+        prepSec: c.prepSec,
+        blocks: [for (final b in basicIntervalBlocks(c)) cloneBlock(b)],
+      ),
+    );
+  }
+
+  CustomWorkout _append(CustomWorkout workout) {
     _workouts = [..._workouts, workout];
     _saveWorkouts();
     return workout;
@@ -200,7 +234,7 @@ class WorkoutController extends ChangeNotifier {
     notifyListeners();
     final preview = _preview ??= MetronomePlayer(fileTag: 'preview');
     try {
-      await preview.load(_config.bpm);
+      await _loadPreview(_previewBpm(_config));
       await preview.setVolumePercent(_config.metronomeVolume);
       if (_previewing) await preview.start();
     } catch (e) {
@@ -208,6 +242,14 @@ class WorkoutController extends ChangeNotifier {
       _previewing = false;
       notifyListeners();
     }
+  }
+
+  int _previewBpm(WorkoutConfig c) =>
+      (_previewRest && c.restMetronomeOn) || !c.metronomeOn ? c.restBpm : c.bpm;
+
+  Future<void> _loadPreview(int bpm) async {
+    _loadedPreviewBpm = bpm;
+    await _preview?.load(bpm);
   }
 
   Future<void> stopPreview() async {

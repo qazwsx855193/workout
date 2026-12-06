@@ -133,4 +133,42 @@ void main() {
     expect(controller.homePage, 0);
     expect(controller.workouts, hasLength(1));
   });
+
+  testWidgets('rest metronome has its own switch and tempo', (tester) async {
+    final controller = await pumpSetup(tester);
+
+    final restSwitch = find.byKey(const Key('restMetronomeSwitch'));
+    await tester.ensureVisible(restSwitch);
+    await tester.tap(restSwitch);
+    await tester.pumpAndSettle();
+    expect(controller.config.restMetronomeOn, isTrue);
+    expect(controller.config.metronomeOn, isFalse);
+
+    final restPlus = find.descendant(
+      of: find.byKey(const Key('restBpm')),
+      matching: find.byIcon(Icons.add),
+    );
+    await tester.ensureVisible(restPlus);
+    await tester.tap(restPlus);
+    await tester.pump();
+    expect(controller.config.restBpm, 151);
+  });
+
+  testWidgets('save as workout adds it to the workouts page', (tester) async {
+    final controller = await pumpSetup(tester);
+
+    final save = find.byKey(const Key('saveAsWorkout'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(controller.workouts.single.name, '1:30 × 8');
+    expect(find.text('已存成「1:30 × 8」'), findsOneWidget);
+
+    // The test surface is too short for a hit test on the lifted snackbar;
+    // invoke its action directly.
+    tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+    await tester.pumpAndSettle();
+    expect(controller.homePage, 1);
+    expect(find.text('1:30 × 8'), findsOneWidget);
+  });
 }

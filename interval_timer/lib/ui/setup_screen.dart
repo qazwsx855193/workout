@@ -37,6 +37,24 @@ class _SetupScreenState extends State<SetupScreen> {
     curve: Curves.easeOutCubic,
   );
 
+  void _saveAsWorkout() {
+    final workout = widget.controller.saveConfigAsWorkout();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+          content: Text('已存成「${workout.name}」'),
+          action: SnackBarAction(
+            label: '查看',
+            onPressed: () {
+              if (mounted) _goTo(1);
+            },
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -55,7 +73,10 @@ class _SetupScreenState extends State<SetupScreen> {
                     widget.controller.homePage = page;
                   },
                   children: [
-                    _BasicPage(controller: widget.controller),
+                    _BasicPage(
+                      controller: widget.controller,
+                      onSaveAsWorkout: _saveAsWorkout,
+                    ),
                     _WorkoutsPage(controller: widget.controller),
                   ],
                 ),
@@ -161,9 +182,10 @@ class _BottomButton extends StatelessWidget {
 }
 
 class _BasicPage extends StatelessWidget {
-  const _BasicPage({required this.controller});
+  const _BasicPage({required this.controller, required this.onSaveAsWorkout});
 
   final WorkoutController controller;
+  final VoidCallback onSaveAsWorkout;
 
   @override
   Widget build(BuildContext context) {
@@ -233,6 +255,25 @@ class _BasicPage extends StatelessWidget {
                     child: _TotalSummary(config: c),
                   ),
                   _MetronomeCard(controller: controller),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TextButton.icon(
+                      key: const Key('saveAsWorkout'),
+                      onPressed: controller.canAddWorkout
+                          ? onSaveAsWorkout
+                          : null,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('存成課表'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Palette.text,
+                        minimumSize: const Size(0, 52),
+                        textStyle: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -397,6 +438,54 @@ class _WorkoutTile extends StatelessWidget {
   }
 }
 
+/// Switch row styled like [SettingRow].
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final Color color;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+        child: Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
+            const Spacer(),
+            Switch(
+              value: value,
+              activeTrackColor: Palette.work,
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Run and rest metronomes, each with its own switch and tempo, sharing
+/// one volume.
 class _MetronomeCard extends StatelessWidget {
   const _MetronomeCard({required this.controller});
 
@@ -415,29 +504,16 @@ class _MetronomeCard extends StatelessWidget {
         alignment: Alignment.topCenter,
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.music_note, size: 20, color: Palette.muted),
-                  const SizedBox(width: 10),
-                  const Text(
-                    '節拍器',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                  ),
-                  const Spacer(),
-                  Switch(
-                    key: const Key('metronomeSwitch'),
-                    value: c.metronomeOn,
-                    activeTrackColor: Palette.work,
-                    onChanged: (v) => update(c.copyWith(metronomeOn: v)),
-                  ),
-                ],
-              ),
+            _ToggleRow(
+              key: const Key('metronomeSwitch'),
+              label: '跑步節拍器',
+              color: Palette.work,
+              value: c.metronomeOn,
+              onChanged: (v) => update(c.copyWith(metronomeOn: v)),
             ),
-            if (c.metronomeOn) ...[
-              const RowDivider(),
+            if (c.metronomeOn)
               SettingRow(
+                key: const Key('runBpm'),
                 label: 'BPM',
                 value: c.bpm,
                 isTime: false,
@@ -446,6 +522,26 @@ class _MetronomeCard extends StatelessWidget {
                 step: 1,
                 onChanged: (v) => update(c.copyWith(bpm: v)),
               ),
+            const RowDivider(),
+            _ToggleRow(
+              key: const Key('restMetronomeSwitch'),
+              label: '休息節拍器',
+              color: Palette.rest,
+              value: c.restMetronomeOn,
+              onChanged: (v) => update(c.copyWith(restMetronomeOn: v)),
+            ),
+            if (c.restMetronomeOn)
+              SettingRow(
+                key: const Key('restBpm'),
+                label: 'BPM',
+                value: c.restBpm,
+                isTime: false,
+                min: WorkoutConfig.minBpm,
+                max: WorkoutConfig.maxBpm,
+                step: 1,
+                onChanged: (v) => update(c.copyWith(restBpm: v)),
+              ),
+            if (c.metronomeOn || c.restMetronomeOn) ...[
               const RowDivider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 6, 12, 10),

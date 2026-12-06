@@ -31,6 +31,7 @@ abstract final class Limits {
   static const minBpm = 60;
   static const maxBpm = 240;
   static const defaultBpm = 170;
+  static const defaultRestBpm = 150;
 
   /// Upper bound on flattened steps, so nested repeats can't explode.
   static const maxSteps = 1000;
@@ -48,6 +49,8 @@ class WorkoutConfig {
     required this.sets,
     this.metronomeOn = false,
     this.bpm = Limits.defaultBpm,
+    this.restMetronomeOn = false,
+    this.restBpm = Limits.defaultRestBpm,
     this.metronomeVolume = 60,
   });
 
@@ -76,6 +79,10 @@ class WorkoutConfig {
   final bool metronomeOn;
   final int bpm;
 
+  /// Metronome during rest phases.
+  final bool restMetronomeOn;
+  final int restBpm;
+
   /// Metronome loudness, 0-100, shared by every workout. Scales only the
   /// metronome's own output.
   final int metronomeVolume;
@@ -90,6 +97,8 @@ class WorkoutConfig {
     int? sets,
     bool? metronomeOn,
     int? bpm,
+    bool? restMetronomeOn,
+    int? restBpm,
     int? metronomeVolume,
   }) {
     return WorkoutConfig(
@@ -99,6 +108,8 @@ class WorkoutConfig {
       sets: sets ?? this.sets,
       metronomeOn: metronomeOn ?? this.metronomeOn,
       bpm: bpm ?? this.bpm,
+      restMetronomeOn: restMetronomeOn ?? this.restMetronomeOn,
+      restBpm: restBpm ?? this.restBpm,
       metronomeVolume: metronomeVolume ?? this.metronomeVolume,
     ).clamped();
   }
@@ -112,6 +123,8 @@ class WorkoutConfig {
       sets: sets.clamp(minSets, maxSets),
       metronomeOn: metronomeOn,
       bpm: bpm.clamp(minBpm, maxBpm),
+      restMetronomeOn: restMetronomeOn,
+      restBpm: restBpm.clamp(minBpm, maxBpm),
       metronomeVolume: metronomeVolume.clamp(0, 100),
     );
   }
@@ -123,6 +136,8 @@ class WorkoutConfig {
     'sets': sets,
     'metronomeOn': metronomeOn,
     'bpm': bpm,
+    'restMetronomeOn': restMetronomeOn,
+    'restBpm': restBpm,
     'metronomeVolume': metronomeVolume,
   };
 
@@ -136,6 +151,7 @@ class WorkoutConfig {
     }
 
     final on = json['metronomeOn'];
+    final restOn = json['restMetronomeOn'];
     return WorkoutConfig(
       prepSec: read('prepSec', defaults.prepSec),
       workSec: read('workSec', defaults.workSec),
@@ -143,6 +159,8 @@ class WorkoutConfig {
       sets: read('sets', defaults.sets),
       metronomeOn: on is bool ? on : defaults.metronomeOn,
       bpm: read('bpm', defaults.bpm),
+      restMetronomeOn: restOn is bool ? restOn : defaults.restMetronomeOn,
+      restBpm: read('restBpm', defaults.restBpm),
       metronomeVolume: read('metronomeVolume', defaults.metronomeVolume),
     ).clamped();
   }
@@ -156,6 +174,8 @@ class WorkoutConfig {
       other.sets == sets &&
       other.metronomeOn == metronomeOn &&
       other.bpm == bpm &&
+      other.restMetronomeOn == restMetronomeOn &&
+      other.restBpm == restBpm &&
       other.metronomeVolume == metronomeVolume;
 
   @override
@@ -166,6 +186,8 @@ class WorkoutConfig {
     sets,
     metronomeOn,
     bpm,
+    restMetronomeOn,
+    restBpm,
     metronomeVolume,
   );
 }

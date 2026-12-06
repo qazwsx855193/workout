@@ -353,7 +353,12 @@ List<Block> basicIntervalBlocks(WorkoutConfig c) => [
         bpm: c.metronomeOn ? c.bpm : null,
       ),
       if (c.restSec > 0)
-        StepBlock(id: 'basic-rest', phase: Phase.rest, sec: c.restSec),
+        StepBlock(
+          id: 'basic-rest',
+          phase: Phase.rest,
+          sec: c.restSec,
+          bpm: c.restMetronomeOn ? c.restBpm : null,
+        ),
     ],
   ),
 ];
