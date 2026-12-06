@@ -297,15 +297,29 @@ class WorkoutController extends ChangeNotifier {
     return _append(CustomWorkout.starter(name: '課表 $n'));
   }
 
-  /// Saves the home screen's basic interval as a new workout, named after
-  /// its run time and sets, e.g. "1:30 × 8".
-  CustomWorkout saveConfigAsWorkout() {
+  /// A free name for the basic interval as a workout, after its run time
+  /// and sets, e.g. "1:30 × 8".
+  String get suggestedConfigName =>
+      _uniqueName('${formatDuration(_config.workSec)} × ${_config.sets}');
+
+  /// [base], or "base (2)", "base (3)"... if a workout already has it.
+  String freeWorkoutName(String base) => _uniqueName(base);
+
+  /// Names already used by saved workouts, except [exceptId]'s.
+  Set<String> workoutNames({String? exceptId}) => {
+    for (final w in _workouts)
+      if (w.id != exceptId) w.name,
+  };
+
+  /// Saves the home screen's basic interval as a new workout called [name],
+  /// or [suggestedConfigName].
+  CustomWorkout saveConfigAsWorkout({String? name}) {
     final c = _config;
-    final name = _uniqueName('${formatDuration(c.workSec)} × ${c.sets}');
+    final chosen = name == null ? suggestedConfigName : _uniqueName(name);
     return _append(
       CustomWorkout(
         id: newBlockId(),
-        name: name,
+        name: chosen,
         prepSec: c.prepSec,
         blocks: [for (final b in basicIntervalBlocks(c)) cloneBlock(b)],
         trackDistance: c.trackDistance,
@@ -313,17 +327,19 @@ class WorkoutController extends ChangeNotifier {
     );
   }
 
-  /// Keeps an edited template as a new workout.
-  CustomWorkout saveDraftAsWorkout(CustomWorkout draft) => _append(
-    CustomWorkout(
-      id: newBlockId(),
-      name: _uniqueName(draft.name),
-      prepSec: draft.prepSec,
-      blocks: [for (final b in draft.blocks) cloneBlock(b)],
-      distanceCue: draft.distanceCue,
-      trackDistance: draft.trackDistance,
-    ),
-  );
+  /// Keeps an edited template as a new workout called [name], or after the
+  /// template.
+  CustomWorkout saveDraftAsWorkout(CustomWorkout draft, {String? name}) =>
+      _append(
+        CustomWorkout(
+          id: newBlockId(),
+          name: _uniqueName(name ?? draft.name),
+          prepSec: draft.prepSec,
+          blocks: [for (final b in draft.blocks) cloneBlock(b)],
+          distanceCue: draft.distanceCue,
+          trackDistance: draft.trackDistance,
+        ),
+      );
 
   /// [base], or "base (2)", "base (3)"... if already taken.
   String _uniqueName(String base) {

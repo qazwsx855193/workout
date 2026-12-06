@@ -160,16 +160,50 @@ void main() {
     final save = find.byKey(const Key('saveAsWorkout'));
     await tester.ensureVisible(save);
     await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    // Asks for a name, starting from a suggestion.
+    final field = find.byKey(const Key('workoutName'));
+    expect(tester.widget<TextField>(field).controller!.text, '1:30 × 8');
+    await tester.enterText(field, '  週三間歇 ');
+    await tester.tap(find.byKey(const Key('saveName')));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(controller.workouts.single.name, '1:30 × 8');
-    expect(find.text('已存成「1:30 × 8」'), findsOneWidget);
+    expect(controller.workouts.single.name, '週三間歇');
+    expect(find.text('已存成「週三間歇」'), findsOneWidget);
 
     // The test surface is too short for a hit test on the lifted snackbar;
     // invoke its action directly.
     tester.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
     await tester.pumpAndSettle();
     expect(controller.homePage, 1);
-    expect(find.text('1:30 × 8'), findsOneWidget);
+    expect(find.text('週三間歇'), findsOneWidget);
+  });
+
+  testWidgets('the name dialog refuses empty and taken names', (tester) async {
+    final controller = await pumpSetup(tester);
+    controller.saveConfigAsWorkout(name: '週三間歇');
+    await tester.pump();
+
+    final save = find.byKey(const Key('saveAsWorkout'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('workoutName'));
+    TextButton saveButton() =>
+        tester.widget<TextButton>(find.byKey(const Key('saveName')));
+
+    await tester.enterText(field, '週三間歇');
+    await tester.pump();
+    expect(find.text('已經有同名的課表'), findsOneWidget);
+    expect(saveButton().onPressed, isNull);
+
+    await tester.enterText(field, '   ');
+    await tester.pump();
+    expect(saveButton().onPressed, isNull);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.workouts, hasLength(1));
   });
 
   testWidgets('basic page has a track distance switch', (tester) async {

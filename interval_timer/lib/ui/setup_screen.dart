@@ -11,6 +11,7 @@ import '../workout/workout_plan.dart';
 import 'backup_screen.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
+import 'name_dialog.dart';
 import 'palette.dart';
 import 'run_summary.dart';
 import 'start_feedback.dart';
@@ -44,8 +45,16 @@ class _SetupScreenState extends State<SetupScreen> {
     curve: Curves.easeOutCubic,
   );
 
-  void _saveAsWorkout() {
-    final workout = widget.controller.saveConfigAsWorkout();
+  Future<void> _saveAsWorkout() async {
+    final controller = widget.controller;
+    final name = await askWorkoutName(
+      context,
+      title: '存成課表',
+      initial: controller.suggestedConfigName,
+      taken: controller.workoutNames(),
+    );
+    if (name == null || !mounted) return;
+    final workout = controller.saveConfigAsWorkout(name: name);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
