@@ -5,6 +5,7 @@ import '../service/protocol.dart';
 import '../service/workout_controller.dart';
 import '../workout/blocks.dart';
 import '../workout/run_record.dart';
+import '../workout/templates.dart';
 import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_screen.dart';
@@ -334,31 +335,38 @@ class _WorkoutsPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: workouts.isEmpty
-                ? const Center(
+            child: ListView(
+              children: [
+                _TemplatesSection(controller: controller),
+                const SizedBox(height: 12),
+                if (workouts.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
                     child: Text(
                       '還沒有課表',
+                      textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 16, color: Palette.muted),
                     ),
-                  )
-                : ListView.separated(
-                    itemCount: workouts.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (context, i) => SwipeToDelete(
-                      key: ValueKey(workouts[i].id),
-                      onDelete: () => _delete(context, workouts[i], i),
-                      child: _WorkoutTile(
-                        workout: workouts[i],
-                        canStart: !controller.starting,
-                        onOpen: () => _open(context, workouts[i].id),
-                        onStart: () => startWorkoutWithFeedback(
-                          ScaffoldMessenger.of(context),
-                          controller,
-                          workouts[i],
-                        ),
+                  ),
+                for (var i = 0; i < workouts.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  SwipeToDelete(
+                    key: ValueKey(workouts[i].id),
+                    onDelete: () => _delete(context, workouts[i], i),
+                    child: _WorkoutTile(
+                      workout: workouts[i],
+                      canStart: !controller.starting,
+                      onOpen: () => _open(context, workouts[i].id),
+                      onStart: () => startWorkoutWithFeedback(
+                        ScaffoldMessenger.of(context),
+                        controller,
+                        workouts[i],
                       ),
                     ),
                   ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           _BottomButton(
@@ -779,6 +787,141 @@ class _RecordTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Built-in workouts, pinned above the saved ones and folded by default.
+class _TemplatesSection extends StatefulWidget {
+  const _TemplatesSection({required this.controller});
+
+  final WorkoutController controller;
+
+  @override
+  State<_TemplatesSection> createState() => _TemplatesSectionState();
+}
+
+class _TemplatesSectionState extends State<_TemplatesSection> {
+  bool _open = false;
+
+  void _openTemplate(WorkoutTemplate template) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TemplateEditorScreen(
+          controller: widget.controller,
+          template: template,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Palette.surface,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Column(
+          children: [
+            InkWell(
+              key: const Key('templatesHeader'),
+              onTap: () => setState(() => _open = !_open),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.library_books_outlined,
+                      size: 22,
+                      color: Palette.muted,
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      '預設課表',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: const Icon(
+                        Icons.expand_more,
+                        color: Palette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_open)
+              for (final t in workoutTemplates) ...[
+                const RowDivider(),
+                _TemplateTile(template: t, onOpen: () => _openTemplate(t)),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TemplateTile extends StatelessWidget {
+  const _TemplateTile({required this.template, required this.onOpen});
+
+  final WorkoutTemplate template;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    template.name,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    template.summary,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Palette.muted,
+                      fontFeatures: tabular,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              template.build().totalText,
+              style: const TextStyle(
+                fontSize: 14,
+                color: Palette.muted,
+                fontFeatures: tabular,
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: Palette.muted),
+          ],
         ),
       ),
     );

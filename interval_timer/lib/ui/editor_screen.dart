@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../service/protocol.dart';
 import '../service/workout_controller.dart';
 import '../workout/blocks.dart';
+import '../workout/templates.dart';
 import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_sheets.dart';
@@ -29,26 +30,101 @@ class WorkoutEditorScreen extends StatelessWidget {
       builder: (context, _) {
         final w = controller.workoutById(workoutId);
         if (w == null) return const Scaffold();
-        return _Editor(controller: controller, workout: w);
+        return _Editor(
+          controller: controller,
+          workout: w,
+          onSave: controller.updateWorkout,
+          latest: () => controller.workoutById(workoutId),
+        );
       },
     );
   }
 }
 
+/// Edits a template as an unsaved copy: it can be adjusted and run as is, and
+/// is only kept when saved as a workout.
+class TemplateEditorScreen extends StatefulWidget {
+  const TemplateEditorScreen({
+    super.key,
+    required this.controller,
+    required this.template,
+  });
+
+  final WorkoutController controller;
+  final WorkoutTemplate template;
+
+  @override
+  State<TemplateEditorScreen> createState() => _TemplateEditorScreenState();
+}
+
+class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
+  late CustomWorkout _draft = widget.template.build();
+
+  void _keep() {
+    final saved = widget.controller.saveDraftAsWorkout(_draft);
+    final messenger = ScaffoldMessenger.of(context);
+    // Further edits go to the saved workout.
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => WorkoutEditorScreen(
+          controller: widget.controller,
+          workoutId: saved.id,
+        ),
+      ),
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+          content: Text('已存成「${saved.name}」'),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) => _Editor(
+        controller: widget.controller,
+        workout: _draft,
+        onSave: (next) => setState(() => _draft = next),
+        latest: () => _draft,
+        onSaveAsWorkout: _keep,
+      ),
+    );
+  }
+}
+
 class _Editor extends StatelessWidget {
-  const _Editor({required this.controller, required this.workout});
+  const _Editor({
+    required this.controller,
+    required this.workout,
+    required this.onSave,
+    required this.latest,
+    this.onSaveAsWorkout,
+  });
 
   final WorkoutController controller;
   final CustomWorkout workout;
+  final ValueChanged<CustomWorkout> onSave;
 
-  void _save(CustomWorkout next) => controller.updateWorkout(next);
+  /// The current version, which may be newer than [workout].
+  final CustomWorkout? Function() latest;
+
+  /// Set when editing an unsaved template: offers to keep it instead of
+  /// deleting it.
+  final VoidCallback? onSaveAsWorkout;
+
+  void _save(CustomWorkout next) => onSave(next);
 
   /// Applies [edit] to the latest saved blocks, not this build's copy, so
   /// edits from a sheet opened earlier never overwrite newer changes.
   void _editBlocks(List<Block> Function(List<Block>) edit) {
-    final latest = controller.workoutById(workout.id);
-    if (latest == null) return;
-    _save(latest.copyWith(blocks: edit(latest.blocks)));
+    final current = latest();
+    if (current == null) return;
+    _save(current.copyWith(blocks: edit(current.blocks)));
   }
 
   Future<void> _rename(BuildContext context) async {
@@ -152,15 +228,22 @@ class _Editor extends StatelessWidget {
             ),
           ),
           actions: [
-            PopupMenuButton<String>(
-              key: const Key('workoutMenu'),
-              onSelected: (v) {
-                if (v == 'delete') _delete(context);
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'delete', child: Text('刪除課表')),
-              ],
-            ),
+            if (onSaveAsWorkout != null)
+              TextButton(
+                key: const Key('saveTemplate'),
+                onPressed: controller.canAddWorkout ? onSaveAsWorkout : null,
+                child: const Text('存成課表'),
+              )
+            else
+              PopupMenuButton<String>(
+                key: const Key('workoutMenu'),
+                onSelected: (v) {
+                  if (v == 'delete') _delete(context);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'delete', child: Text('刪除課表')),
+                ],
+              ),
           ],
         ),
         body: SafeArea(

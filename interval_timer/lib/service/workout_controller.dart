@@ -293,12 +293,7 @@ class WorkoutController extends ChangeNotifier {
   /// its run time and sets, e.g. "1:30 × 8".
   CustomWorkout saveConfigAsWorkout() {
     final c = _config;
-    final base = '${formatDuration(c.workSec)} × ${c.sets}';
-    final names = {for (final w in _workouts) w.name};
-    var name = base;
-    for (var n = 2; names.contains(name); n++) {
-      name = '$base ($n)';
-    }
+    final name = _uniqueName('${formatDuration(c.workSec)} × ${c.sets}');
     return _append(
       CustomWorkout(
         id: newBlockId(),
@@ -307,6 +302,28 @@ class WorkoutController extends ChangeNotifier {
         blocks: [for (final b in basicIntervalBlocks(c)) cloneBlock(b)],
       ),
     );
+  }
+
+  /// Keeps an edited template as a new workout.
+  CustomWorkout saveDraftAsWorkout(CustomWorkout draft) => _append(
+    CustomWorkout(
+      id: newBlockId(),
+      name: _uniqueName(draft.name),
+      prepSec: draft.prepSec,
+      blocks: [for (final b in draft.blocks) cloneBlock(b)],
+      distanceCue: draft.distanceCue,
+      trackDistance: draft.trackDistance,
+    ),
+  );
+
+  /// [base], or "base (2)", "base (3)"... if already taken.
+  String _uniqueName(String base) {
+    final names = {for (final w in _workouts) w.name};
+    var name = base;
+    for (var n = 2; names.contains(name); n++) {
+      name = '$base ($n)';
+    }
+    return name;
   }
 
   CustomWorkout _append(CustomWorkout workout) {
