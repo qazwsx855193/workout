@@ -12,16 +12,17 @@ class ToneBurst {
   final int gapAfterMs;
 }
 
-/// Sound design for each cue. Work and rest starts use different pitches so
-/// they can be told apart by ear alone.
+/// Sound design for each cue: soft pure sine tones in the mid range (an
+/// earlier 1-1.3 kHz version with harmonics was too shrill). Work and rest
+/// starts use different pitches so they can be told apart by ear alone.
 const Map<CueType, List<ToneBurst>> cueTones = {
-  CueType.tick: [ToneBurst(1000, 130)],
-  CueType.work: [ToneBurst(1320, 650)],
-  CueType.rest: [ToneBurst(660, 650)],
+  CueType.tick: [ToneBurst(660, 140)], // E5
+  CueType.work: [ToneBurst(880, 650)], // A5, higher: go
+  CueType.rest: [ToneBurst(523, 650)], // C5, lower: ease off
   CueType.finish: [
-    ToneBurst(1320, 300, gapAfterMs: 120),
-    ToneBurst(1320, 300, gapAfterMs: 120),
-    ToneBurst(1320, 600),
+    ToneBurst(660, 260, gapAfterMs: 90),
+    ToneBurst(784, 260, gapAfterMs: 90),
+    ToneBurst(880, 650),
   ],
 };
 
@@ -30,21 +31,22 @@ int cueDurationMs(CueType type) => cueTones[type]!
 
 /// Renders tone bursts as a 16-bit mono PCM WAV file.
 Uint8List renderWav(List<ToneBurst> bursts, {int sampleRate = 44100}) {
-  const amplitude = 0.7;
-  const rampMs = 8; // fade in/out so bursts don't click
+  const amplitude = 0.65;
+  const attackMs = 12; // fade in so bursts don't click
+  const releaseMs = 60; // longer fade out for a softer ending
+  const decayPerSec = 1.2; // gentle bell-like decay on long tones
   final samples = <int>[];
 
   for (final burst in bursts) {
     final n = sampleRate * burst.durationMs ~/ 1000;
-    final ramp = sampleRate * rampMs ~/ 1000;
+    final attack = sampleRate * attackMs ~/ 1000;
+    final release = math.min(sampleRate * releaseMs ~/ 1000, n ~/ 2);
     for (var i = 0; i < n; i++) {
       final t = i / sampleRate;
-      final w = 2 * math.pi * burst.frequencyHz * t;
-      // A little third harmonic makes the beep cut through street noise.
-      var v = math.sin(w) * 0.85 + math.sin(3 * w) * 0.15;
-      var env = 1.0;
-      if (i < ramp) env = i / ramp;
-      if (i > n - ramp) env = (n - i) / ramp;
+      var v = math.sin(2 * math.pi * burst.frequencyHz * t);
+      var env = math.exp(-decayPerSec * t);
+      if (i < attack) env *= i / attack;
+      if (i > n - release) env *= (n - i) / release;
       v *= env * amplitude;
       samples.add((v * 32767).round().clamp(-32768, 32767));
     }
