@@ -9,8 +9,20 @@ Future<bool> startWorkoutWithFeedback(
   ScaffoldMessengerState messenger,
   WorkoutController controller,
   CustomWorkout workout,
+) => startWithFeedback(
+  messenger,
+  controller,
+  () => controller.startWorkout(workout),
+);
+
+/// Runs [start]; if the run can't start, says why on [messenger] and
+/// returns false.
+Future<bool> startWithFeedback(
+  ScaffoldMessengerState messenger,
+  WorkoutController controller,
+  Future<StartProblem?> Function() start,
 ) async {
-  final problem = await controller.startWorkout(workout);
+  final problem = await start();
   // Nothing from the previous screen should linger over the run.
   if (problem == null || problem == StartProblem.noTracking) {
     messenger.clearSnackBars();

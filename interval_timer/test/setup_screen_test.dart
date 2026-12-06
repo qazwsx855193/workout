@@ -171,4 +171,23 @@ void main() {
     expect(controller.homePage, 1);
     expect(find.text('1:30 × 8'), findsOneWidget);
   });
+
+  testWidgets('basic page has a track distance switch', (tester) async {
+    final controller = await pumpSetup(tester);
+    expect(controller.config.trackDistance, isFalse);
+
+    final row = find.byKey(const Key('trackDistance'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pump();
+    expect(controller.config.trackDistance, isTrue);
+    expect(
+      tester
+          .widget<Switch>(
+            find.descendant(of: row, matching: find.byType(Switch)),
+          )
+          .value,
+      isTrue,
+    );
+  });
 }

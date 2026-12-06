@@ -260,6 +260,13 @@ class _BasicPage extends StatelessWidget {
                     child: _TotalSummary(config: c),
                   ),
                   _MetronomeCard(controller: controller),
+                  const SizedBox(height: 12),
+                  AppCard(
+                    child: TrackDistanceRow(
+                      value: c.trackDistance,
+                      onChanged: (v) => update(c.copyWith(trackDistance: v)),
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: TextButton.icon(
@@ -286,7 +293,13 @@ class _BasicPage extends StatelessWidget {
           const SizedBox(height: 16),
           _BottomButton(
             label: '開始',
-            onPressed: controller.starting ? null : controller.start,
+            onPressed: controller.starting
+                ? null
+                : () => startWithFeedback(
+                    ScaffoldMessenger.of(context),
+                    controller,
+                    controller.start,
+                  ),
           ),
         ],
       ),
