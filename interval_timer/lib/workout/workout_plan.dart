@@ -80,6 +80,7 @@ class WorkoutConfig {
     this.restMetronomeOn = false,
     this.restBpm = Limits.defaultRestBpm,
     this.metronomeVolume = 60,
+    this.trackDistance = false,
   });
 
   static const defaults = WorkoutConfig(
@@ -115,6 +116,9 @@ class WorkoutConfig {
   /// metronome's own output.
   final int metronomeVolume;
 
+  /// Record distance with GPS during the run.
+  final bool trackDistance;
+
   /// Total duration. The rest after the final set is skipped.
   int get totalSec => prepSec + sets * workSec + (sets - 1) * restSec;
 
@@ -128,6 +132,7 @@ class WorkoutConfig {
     bool? restMetronomeOn,
     int? restBpm,
     int? metronomeVolume,
+    bool? trackDistance,
   }) {
     return WorkoutConfig(
       prepSec: prepSec ?? this.prepSec,
@@ -139,6 +144,7 @@ class WorkoutConfig {
       restMetronomeOn: restMetronomeOn ?? this.restMetronomeOn,
       restBpm: restBpm ?? this.restBpm,
       metronomeVolume: metronomeVolume ?? this.metronomeVolume,
+      trackDistance: trackDistance ?? this.trackDistance,
     ).clamped();
   }
 
@@ -154,6 +160,7 @@ class WorkoutConfig {
       restMetronomeOn: restMetronomeOn,
       restBpm: restBpm.clamp(minBpm, maxBpm),
       metronomeVolume: metronomeVolume.clamp(0, 100),
+      trackDistance: trackDistance,
     );
   }
 
@@ -167,6 +174,7 @@ class WorkoutConfig {
     'restMetronomeOn': restMetronomeOn,
     'restBpm': restBpm,
     'metronomeVolume': metronomeVolume,
+    'trackDistance': trackDistance,
   };
 
   /// Parses untrusted stored data; anything malformed falls back to defaults
@@ -180,6 +188,7 @@ class WorkoutConfig {
 
     final on = json['metronomeOn'];
     final restOn = json['restMetronomeOn'];
+    final track = json['trackDistance'];
     return WorkoutConfig(
       prepSec: read('prepSec', defaults.prepSec),
       workSec: read('workSec', defaults.workSec),
@@ -190,6 +199,7 @@ class WorkoutConfig {
       restMetronomeOn: restOn is bool ? restOn : defaults.restMetronomeOn,
       restBpm: read('restBpm', defaults.restBpm),
       metronomeVolume: read('metronomeVolume', defaults.metronomeVolume),
+      trackDistance: track is bool ? track : defaults.trackDistance,
     ).clamped();
   }
 
@@ -204,7 +214,8 @@ class WorkoutConfig {
       other.bpm == bpm &&
       other.restMetronomeOn == restMetronomeOn &&
       other.restBpm == restBpm &&
-      other.metronomeVolume == metronomeVolume;
+      other.metronomeVolume == metronomeVolume &&
+      other.trackDistance == trackDistance;
 
   @override
   int get hashCode => Object.hash(
@@ -217,6 +228,7 @@ class WorkoutConfig {
     restMetronomeOn,
     restBpm,
     metronomeVolume,
+    trackDistance,
   );
 }
 

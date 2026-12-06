@@ -324,7 +324,7 @@ class _Editor extends StatelessWidget {
                               ),
                             ] else ...[
                               const RowDivider(),
-                              _TrackDistanceRow(
+                              TrackDistanceRow(
                                 value: workout.trackDistance,
                                 onChanged: (v) =>
                                     _save(workout.copyWith(trackDistance: v)),
@@ -852,8 +852,12 @@ class _DistanceCueRow extends StatelessWidget {
 }
 
 /// Records distance with GPS in a workout without distance steps.
-class _TrackDistanceRow extends StatelessWidget {
-  const _TrackDistanceRow({required this.value, required this.onChanged});
+class TrackDistanceRow extends StatelessWidget {
+  const TrackDistanceRow({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
 
   final bool value;
   final ValueChanged<bool> onChanged;

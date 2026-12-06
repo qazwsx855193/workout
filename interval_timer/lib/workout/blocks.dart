@@ -449,6 +449,7 @@ WorkoutProgram basicIntervalProgram(WorkoutConfig c) => WorkoutProgram(
   prepSec: c.prepSec,
   steps: flattenBlocks(basicIntervalBlocks(c)),
   metronomeVolume: c.metronomeVolume,
+  trackDistance: c.trackDistance,
 );
 
 /// Pyramid generator input.

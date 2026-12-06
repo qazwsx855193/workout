@@ -82,4 +82,28 @@ void main() {
     expect(w.blocks.single.id, isNot('basic'));
     expect(controller.saveConfigAsWorkout().name, '1:30 × 8 (2)');
   });
+
+  test('track distance round-trips, defaults off and reaches the program', () {
+    final c = WorkoutConfig.defaults.copyWith(trackDistance: true);
+    expect(WorkoutConfig.fromJson(c.toJson()), c);
+    expect(c, isNot(WorkoutConfig.defaults));
+    expect(WorkoutConfig.fromJson({'prepSec': 10}).trackDistance, isFalse);
+    expect(
+      WorkoutConfig.fromJson({'trackDistance': 'yes'}).trackDistance,
+      isFalse,
+    );
+
+    expect(basicIntervalProgram(WorkoutConfig.defaults).usesGps, isFalse);
+    final program = basicIntervalProgram(c);
+    expect(program.trackDistance, isTrue);
+    expect(program.hasDistance, isFalse);
+    expect(program.usesGps, isTrue);
+  });
+
+  test('saving the basic interval as a workout keeps track distance', () {
+    final controller = WorkoutController();
+    expect(controller.saveConfigAsWorkout().trackDistance, isFalse);
+    controller.updateConfig(controller.config.copyWith(trackDistance: true));
+    expect(controller.saveConfigAsWorkout().trackDistance, isTrue);
+  });
 }

@@ -300,6 +300,7 @@ class WorkoutController extends ChangeNotifier {
         name: name,
         prepSec: c.prepSec,
         blocks: [for (final b in basicIntervalBlocks(c)) cloneBlock(b)],
+        trackDistance: c.trackDistance,
       ),
     );
   }
