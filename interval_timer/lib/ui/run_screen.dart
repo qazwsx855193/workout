@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../service/protocol.dart';
+import '../service/screen_awake.dart';
 import '../service/workout_controller.dart';
 import '../workout/workout_plan.dart';
 import 'palette.dart';
@@ -41,176 +42,230 @@ class RunScreen extends StatelessWidget {
     }
     final paused = s.status == RunStatus.paused;
     final phaseColor = Palette.phase(s.phase);
-    final bg = paused ? Palette.surface : phaseColor;
-    final fg = paused ? Palette.text : Palette.onPhase;
-    final faint = fg.withValues(alpha: 0.6);
+    // While the screen is kept on, draw on black (OLED pixels off) and
+    // require long presses so pocket touches can't pause or stop.
+    final saver = controller.keepScreenOn;
+    final bg = saver
+        ? Colors.black
+        : paused
+        ? Palette.surface
+        : phaseColor;
+    final fg = saver
+        ? (paused ? Palette.text : phaseColor)
+        : paused
+        ? Palette.text
+        : Palette.onPhase;
+    final faint = saver ? Palette.muted : fg.withValues(alpha: 0.6);
+    final lightStatusBar = saver || paused;
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        // Back keeps the workout running and just leaves the app.
-        if (!didPop) FlutterForegroundTask.minimizeApp();
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: paused ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOut,
-          color: bg,
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            body: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            s.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: fg,
-                              fontFeatures: tabular,
+    return _ScreenAwake(
+      enabled: saver,
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          // Back keeps the workout running and just leaves the app.
+          if (!didPop) FlutterForegroundTask.minimizeApp();
+        },
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: lightStatusBar
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOut,
+            color: bg,
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              body: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: fg,
+                                fontFeatures: tabular,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          '全程剩 ${formatDuration(s.totalRemainingSec)}',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: faint,
-                            fontFeatures: tabular,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _Bar(value: s.totalProgress, color: fg, height: 4),
-                    const Spacer(flex: 2),
-                    Text(
-                      paused ? '已暫停' : phaseLabel(s.phase),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 44,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 6,
-                        color: paused ? phaseColor : fg,
-                      ),
-                    ),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        formatDuration(s.segmentRemainingSec),
-                        key: const Key('remaining'),
-                        style: TextStyle(
-                          fontSize: 150,
-                          fontWeight: FontWeight.w900,
-                          height: 1.05,
-                          color: fg,
-                          fontFeatures: tabular,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _Bar(value: s.segmentProgress, color: fg, height: 10),
-                    const SizedBox(height: 20),
-                    Text(
-                      s.nextPhase == null
-                          ? '最後一段'
-                          : '下一段  ${phaseLabel(s.nextPhase!)} ${formatDuration(s.nextDurationMs ~/ 1000)}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: faint,
-                        fontFeatures: tabular,
-                      ),
-                    ),
-                    if (s.bpm != null) ...[
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.music_note, size: 20, color: faint),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 12),
                           Text(
-                            '${s.bpm} BPM',
+                            '全程剩 ${formatDuration(s.totalRemainingSec)}',
                             style: TextStyle(
-                              fontSize: 18,
+                              fontSize: 16,
                               fontWeight: FontWeight.w600,
                               color: faint,
                               fontFeatures: tabular,
                             ),
                           ),
+                          IconButton(
+                            key: const Key('keepScreenOn'),
+                            tooltip: '螢幕常亮',
+                            onPressed: () => controller.setKeepScreenOn(!saver),
+                            icon: Icon(
+                              saver
+                                  ? Icons.light_mode
+                                  : Icons.light_mode_outlined,
+                            ),
+                            color: saver ? phaseColor : faint,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _Bar(value: s.totalProgress, color: fg, height: 4),
+                      const Spacer(flex: 2),
+                      Text(
+                        paused ? '已暫停' : phaseLabel(s.phase),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 44,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 6,
+                          color: paused ? phaseColor : fg,
+                        ),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          formatDuration(s.segmentRemainingSec),
+                          key: const Key('remaining'),
+                          style: TextStyle(
+                            fontSize: 150,
+                            fontWeight: FontWeight.w900,
+                            height: 1.05,
+                            color: fg,
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _Bar(value: s.segmentProgress, color: fg, height: 10),
+                      const SizedBox(height: 20),
+                      Text(
+                        s.nextPhase == null
+                            ? '最後一段'
+                            : '下一段  ${phaseLabel(s.nextPhase!)} ${formatDuration(s.nextDurationMs ~/ 1000)}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: faint,
+                          fontFeatures: tabular,
+                        ),
+                      ),
+                      if (s.bpm != null) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.music_note, size: 20, color: faint),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${s.bpm} BPM',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: faint,
+                                fontFeatures: tabular,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      const Spacer(flex: 3),
+                      if (saver)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            '長按按鈕操作',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, color: faint),
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 64,
+                              child: OutlinedButton(
+                                key: const Key('stopButton'),
+                                onPressed: saver
+                                    ? _ignoreTap
+                                    : () => _confirmStop(context),
+                                onLongPress: saver
+                                    ? () => _confirmStop(context)
+                                    : null,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: fg,
+                                  side: BorderSide(color: faint, width: 2),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                child: const Text('結束'),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: SizedBox(
+                              height: 64,
+                              child: FilledButton.icon(
+                                key: const Key('pauseButton'),
+                                onPressed: saver
+                                    ? _ignoreTap
+                                    : paused
+                                    ? controller.resume
+                                    : controller.pause,
+                                onLongPress: saver
+                                    ? (paused
+                                          ? controller.resume
+                                          : controller.pause)
+                                    : null,
+                                icon: Icon(
+                                  paused ? Icons.play_arrow : Icons.pause,
+                                  size: 30,
+                                ),
+                                label: Text(paused ? '繼續' : '暫停'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: saver
+                                      ? Palette.surface
+                                      : paused
+                                      ? phaseColor
+                                      : Palette.onPhase,
+                                  foregroundColor: saver || !paused
+                                      ? phaseColor
+                                      : Palette.onPhase,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ],
-                    const Spacer(flex: 3),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 64,
-                            child: OutlinedButton(
-                              onPressed: () => _confirmStop(context),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: fg,
-                                side: BorderSide(color: faint, width: 2),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              child: const Text('結束'),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: SizedBox(
-                            height: 64,
-                            child: FilledButton.icon(
-                              onPressed: paused
-                                  ? controller.resume
-                                  : controller.pause,
-                              icon: Icon(
-                                paused ? Icons.play_arrow : Icons.pause,
-                                size: 30,
-                              ),
-                              label: Text(paused ? '繼續' : '暫停'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: paused
-                                    ? phaseColor
-                                    : Palette.onPhase,
-                                foregroundColor: paused
-                                    ? Palette.onPhase
-                                    : phaseColor,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -219,6 +274,44 @@ class RunScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tap handler for buttons that act only on long press: keeps them looking
+/// enabled.
+void _ignoreTap() {}
+
+/// Keeps the display on while [enabled] and this widget is shown.
+class _ScreenAwake extends StatefulWidget {
+  const _ScreenAwake({required this.enabled, required this.child});
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_ScreenAwake> createState() => _ScreenAwakeState();
+}
+
+class _ScreenAwakeState extends State<_ScreenAwake> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) ScreenAwake.set(true);
+  }
+
+  @override
+  void didUpdateWidget(_ScreenAwake old) {
+    super.didUpdateWidget(old);
+    if (old.enabled != widget.enabled) ScreenAwake.set(widget.enabled);
+  }
+
+  @override
+  void dispose() {
+    if (widget.enabled) ScreenAwake.set(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _Bar extends StatelessWidget {

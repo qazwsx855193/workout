@@ -20,6 +20,7 @@ class WorkoutController extends ChangeNotifier {
   static const _workoutsKey = 'workouts';
   static const _runningNameKey = 'running_name';
   static const _askedBatteryKey = 'asked_battery_optimization';
+  static const _keepScreenOnKey = 'keep_screen_on';
   static const _serviceId = 4210;
 
   /// Cap on saved workouts, to keep the stored list bounded.
@@ -32,6 +33,7 @@ class WorkoutController extends ChangeNotifier {
   WorkoutSnapshot? _snapshot;
   String _runningName = '';
   bool _starting = false;
+  bool _keepScreenOn = false;
 
   /// Home page last shown (basic interval or saved workouts), kept so
   /// returning from a run lands on the same page.
@@ -50,6 +52,16 @@ class WorkoutController extends ChangeNotifier {
   WorkoutSnapshot? get snapshot => _snapshot;
   bool get starting => _starting;
   bool get previewing => _previewing;
+
+  /// Whether the run screen keeps the display on. Off by default.
+  bool get keepScreenOn => _keepScreenOn;
+
+  void setKeepScreenOn(bool value) {
+    if (value == _keepScreenOn) return;
+    _keepScreenOn = value;
+    _prefs?.setBool(_keepScreenOnKey, value);
+    notifyListeners();
+  }
 
   Future<void> init() async {
     _initService();
@@ -74,6 +86,7 @@ class WorkoutController extends ChangeNotifier {
       } catch (_) {}
     }
     _runningName = _prefs!.getString(_runningNameKey) ?? '';
+    _keepScreenOn = _prefs!.getBool(_keepScreenOnKey) ?? false;
     await syncWithService();
     notifyListeners();
   }
@@ -303,6 +316,12 @@ class WorkoutController extends ChangeNotifier {
       _starting = false;
       notifyListeners();
     }
+  }
+
+  @visibleForTesting
+  set debugSnapshot(WorkoutSnapshot? value) {
+    _snapshot = value;
+    notifyListeners();
   }
 
   void pause() =>
