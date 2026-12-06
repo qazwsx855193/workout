@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../workout/blocks.dart';
+import '../workout/run_record.dart';
 import '../workout/workout_engine.dart';
 import '../workout/workout_plan.dart';
 import 'metronome_player.dart';
@@ -16,7 +17,14 @@ import 'workout_task_handler.dart';
 enum AppMode { setup, running, done }
 
 /// Why a workout didn't start.
-enum StartProblem { locationDenied, locationBlocked, locationOff }
+enum StartProblem {
+  locationDenied,
+  locationBlocked,
+  locationOff,
+
+  /// Started, but without recording distance (no location access).
+  noTracking,
+}
 
 /// UI-isolate side of the workout: edits the config, starts and controls the
 /// foreground service, and mirrors the snapshots it sends back.
@@ -26,10 +34,15 @@ class WorkoutController extends ChangeNotifier {
   static const _runningNameKey = 'running_name';
   static const _askedBatteryKey = 'asked_battery_optimization';
   static const _keepScreenOnKey = 'keep_screen_on';
+  static const _historyKey = 'history';
+  static const _runningIdKey = 'running_id';
   static const _serviceId = 4210;
 
   /// Cap on saved workouts, to keep the stored list bounded.
   static const maxWorkouts = 50;
+
+  /// Cap on kept runs; the oldest are dropped.
+  static const maxHistory = 200;
 
   SharedPreferences? _prefs;
   WorkoutConfig _config = WorkoutConfig.defaults;
@@ -39,6 +52,10 @@ class WorkoutController extends ChangeNotifier {
   String _runningName = '';
   bool _starting = false;
   bool _keepScreenOn = false;
+  List<RunRecord> _history = const [];
+
+  /// The run started last, to find its record when it ends.
+  String? _currentRunId;
 
   /// Home page last shown (basic interval or saved workouts), kept so
   /// returning from a run lands on the same page.
@@ -57,6 +74,80 @@ class WorkoutController extends ChangeNotifier {
   WorkoutSnapshot? get snapshot => _snapshot;
   bool get starting => _starting;
   bool get previewing => _previewing;
+
+  /// Kept runs, newest first.
+  List<RunRecord> get history => _history;
+
+  /// The record of the run that just ended, once the service left it.
+  RunRecord? get lastRecord {
+    final id = _currentRunId;
+    return id == null ? null : recordById(id);
+  }
+
+  RunRecord? recordById(String id) {
+    for (final r in _history) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  void deleteRecord(String id) {
+    _history = _history.where((r) => r.id != id).toList();
+    _saveHistory();
+  }
+
+  /// Puts a deleted record back at [index] (undo).
+  void restoreRecord(RunRecord record, int index) {
+    if (recordById(record.id) != null) return;
+    _history = [..._history]..insert(index.clamp(0, _history.length), record);
+    _saveHistory();
+  }
+
+  void _saveHistory() {
+    _prefs?.setString(
+      _historyKey,
+      jsonEncode([for (final r in _history) r.toJson()]),
+    );
+    notifyListeners();
+  }
+
+  /// Moves runs the service left behind into the history.
+  Future<void> _importRecords() async {
+    final Map<String, Object> all;
+    try {
+      all = await FlutterForegroundTask.getAllData();
+    } catch (e) {
+      debugPrint('WorkoutController: reading records failed: $e');
+      return;
+    }
+    final keys = [
+      for (final k in all.keys)
+        if (k.startsWith(runRecordKeyPrefix)) k,
+    ];
+    if (keys.isEmpty) return;
+    var added = false;
+    for (final k in keys) {
+      final raw = all[k];
+      RunRecord? record;
+      try {
+        record = raw is String ? RunRecord.fromJson(jsonDecode(raw)) : null;
+      } catch (_) {}
+      if (record != null && recordById(record.id) == null) {
+        _history = [record, ..._history];
+        added = true;
+      }
+    }
+    if (added) {
+      _history.sort((a, b) => b.startedAtMs.compareTo(a.startedAtMs));
+      if (_history.length > maxHistory) {
+        _history = _history.sublist(0, maxHistory);
+      }
+      _saveHistory();
+    }
+    for (final k in keys) {
+      await FlutterForegroundTask.removeData(key: k);
+    }
+  }
 
   /// Whether the run screen keeps the display on. Off by default.
   bool get keepScreenOn => _keepScreenOn;
@@ -92,6 +183,19 @@ class WorkoutController extends ChangeNotifier {
     }
     _runningName = _prefs!.getString(_runningNameKey) ?? '';
     _keepScreenOn = _prefs!.getBool(_keepScreenOnKey) ?? false;
+    _currentRunId = _prefs!.getString(_runningIdKey);
+    final rawHistory = _prefs!.getString(_historyKey);
+    if (rawHistory != null) {
+      try {
+        final list = jsonDecode(rawHistory);
+        if (list is List) {
+          _history = [
+            for (final r in list.take(maxHistory)) ?RunRecord.fromJson(r),
+          ];
+        }
+      } catch (_) {}
+    }
+    await _importRecords();
     await syncWithService();
     notifyListeners();
   }
@@ -124,12 +228,14 @@ class WorkoutController extends ChangeNotifier {
 
   /// Re-attaches to a workout that kept running while the UI was gone.
   Future<void> syncWithService() async {
+    await _importRecords();
     final running = await FlutterForegroundTask.isRunningService;
     if (running) {
       if (_mode == AppMode.setup) _mode = AppMode.running;
       FlutterForegroundTask.sendDataToTask({'cmd': TaskCommand.sync});
     } else if (_mode == AppMode.running) {
-      _mode = _snapshot?.status == RunStatus.finished
+      // It ended while the app was away: show its result if it was kept.
+      _mode = _snapshot?.status == RunStatus.finished || lastRecord != null
           ? AppMode.done
           : AppMode.setup;
     }
@@ -295,24 +401,37 @@ class WorkoutController extends ChangeNotifier {
     notifyListeners();
     await stopPreview();
     try {
+      StartProblem? note;
       if (program.hasDistance) {
+        // Distance steps can't run without GPS.
         final problem = await _checkLocation();
         if (problem != null) return problem;
+      } else if (program.trackDistance && await _checkLocation() != null) {
+        // Only a nice-to-have here: run without it rather than not at all.
+        program = program.withoutTracking();
+        note = StartProblem.noTracking;
       }
       await _requestPermissions();
+      final runId = DateTime.now().millisecondsSinceEpoch;
       await FlutterForegroundTask.saveData(
         key: workoutStateKey,
-        value: jsonEncode({'program': program.toJson(), 'clock': null}),
+        value: jsonEncode({
+          'program': program.toJson(),
+          'clock': null,
+          'runId': runId,
+        }),
       );
       _runningName = program.name;
+      _currentRunId = '$runId';
       await _prefs?.setString(_runningNameKey, program.name);
+      await _prefs?.setString(_runningIdKey, '$runId');
       _snapshot = WorkoutEngine(program).snapshot(0);
       final result = await FlutterForegroundTask.startService(
         serviceId: _serviceId,
         // Location only when needed: it requires the permission.
         serviceTypes: [
           ForegroundServiceTypes.mediaPlayback,
-          if (program.hasDistance) ForegroundServiceTypes.location,
+          if (program.usesGps) ForegroundServiceTypes.location,
         ],
         notificationTitle: notificationTitle(_snapshot!),
         notificationText: notificationText(_snapshot!),
@@ -321,10 +440,10 @@ class WorkoutController extends ChangeNotifier {
       );
       if (result is ServiceRequestSuccess) {
         _mode = AppMode.running;
-      } else {
-        debugPrint('WorkoutController: start failed: $result');
-        _snapshot = null;
+        return note;
       }
+      debugPrint('WorkoutController: start failed: $result');
+      _snapshot = null;
       return null;
     } finally {
       _starting = false;
@@ -360,9 +479,19 @@ class WorkoutController extends ChangeNotifier {
     switch (problem) {
       case StartProblem.locationOff:
         await Geolocator.openLocationSettings();
-      case StartProblem.locationDenied || StartProblem.locationBlocked:
+      case StartProblem.locationDenied ||
+          StartProblem.locationBlocked ||
+          StartProblem.noTracking:
         await Geolocator.openAppSettings();
     }
+  }
+
+  /// Adds [record] to the history as the run that just ended.
+  @visibleForTesting
+  void debugAddRecord(RunRecord record, {bool asLast = false}) {
+    _history = [record, ..._history];
+    if (asLast) _currentRunId = record.id;
+    notifyListeners();
   }
 
   @visibleForTesting
@@ -389,8 +518,20 @@ class WorkoutController extends ChangeNotifier {
       await FlutterForegroundTask.removeData(key: workoutStateKey);
       await FlutterForegroundTask.stopService();
     }
-    _mode = AppMode.setup;
-    _snapshot = null;
+    await _afterStop();
+  }
+
+  /// Shows the result of a stopped run if it was kept, else goes home.
+  Future<void> _afterStop() async {
+    if (_mode != AppMode.running) return;
+    await _importRecords();
+    if (_mode != AppMode.running) return;
+    if (lastRecord != null) {
+      _mode = AppMode.done;
+    } else {
+      _mode = AppMode.setup;
+      _snapshot = null;
+    }
     notifyListeners();
   }
 
@@ -429,10 +570,10 @@ class WorkoutController extends ChangeNotifier {
           _mode = AppMode.running;
         }
         notifyListeners();
+      case TaskMessage.record:
+        unawaited(_importRecords());
       case TaskMessage.stopped:
-        _mode = AppMode.setup;
-        _snapshot = null;
-        notifyListeners();
+        unawaited(_afterStop());
     }
   }
 

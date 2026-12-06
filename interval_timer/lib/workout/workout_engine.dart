@@ -8,6 +8,7 @@
 /// boundary, never from when a tick happened to notice them.
 library;
 
+import 'run_record.dart';
 import 'workout_plan.dart';
 
 /// One step as the engine runs it: prep plus the program's steps.
@@ -96,6 +97,9 @@ class WorkoutEngine {
   bool _finished = false;
   int _segTicks = 0;
   int? _lastTickMs;
+
+  /// (step index, duration, distance) of each completed step after prep.
+  final List<(int, int, double)> _splits = [];
 
   bool get finished => _finished;
   int get index => _index;
@@ -227,6 +231,9 @@ class WorkoutEngine {
   }
 
   void _enterNext(int atMs, double distanceM, void Function(int, CueType) add) {
+    if (segments[_index].phase != Phase.prep) {
+      _splits.add((_index, atMs - _segStartMs, distanceM - _segStartDistance));
+    }
     _index++;
     _segTicks = 0;
     _lastTickMs = null;
@@ -342,6 +349,43 @@ class WorkoutEngine {
     );
   }
 
+  // --- Results ------------------------------------------------------------
+
+  /// Results of the steps so far, plus the step in progress (marked not
+  /// completed) when the run is stopped at [elapsedMs]. Distances are left
+  /// out when [distanceM] is null (no GPS).
+  List<RunSplit> splits({required int elapsedMs, double? distanceM}) {
+    RunSplit split(int i, int ms, double metres, {bool completed = true}) {
+      final seg = segments[i];
+      return RunSplit(
+        phase: seg.phase,
+        label: seg.label,
+        targetSec: seg.isDistance ? null : seg.durationMs ~/ 1000,
+        targetM: seg.distanceM,
+        durationMs: ms,
+        distanceM: distanceM == null ? null : metres.round().clamp(0, 1 << 31),
+        completed: completed,
+      );
+    }
+
+    final out = [for (final (i, ms, m) in _splits) split(i, ms, m)];
+    if (!_finished && segments.isNotEmpty) {
+      final seg = segments[_index];
+      final ms = elapsedMs - _segStartMs;
+      if (seg.phase != Phase.prep && ms >= 1000) {
+        out.add(
+          split(
+            _index,
+            ms,
+            (distanceM ?? 0) - _segStartDistance,
+            completed: false,
+          ),
+        );
+      }
+    }
+    return out;
+  }
+
   // --- Persistence ----------------------------------------------------------
 
   Map<String, Object?> toJson() => {
@@ -353,6 +397,9 @@ class WorkoutEngine {
     'finished': _finished,
     'gateReleased': _gateReleased,
     'segTicks': _segTicks,
+    'splits': [
+      for (final (i, ms, m) in _splits) [i, ms, m],
+    ],
   };
 
   /// Restores state saved by [toJson]. Returns false if it doesn't fit this
@@ -374,6 +421,21 @@ class WorkoutEngine {
     _gateReleased = json['gateReleased'] == true;
     final ticks = json['segTicks'];
     _segTicks = ticks is int ? ticks : 0;
+    _splits.clear();
+    final splits = json['splits'];
+    if (splits is List) {
+      for (final s in splits) {
+        if (s is List &&
+            s.length == 3 &&
+            s[0] is int &&
+            (s[0] as int) >= 0 &&
+            (s[0] as int) < segments.length &&
+            s[1] is int &&
+            s[2] is num) {
+          _splits.add((s[0] as int, s[1] as int, (s[2] as num).toDouble()));
+        }
+      }
+    }
     return true;
   }
 }

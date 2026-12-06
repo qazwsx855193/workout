@@ -11,11 +11,11 @@ Future<bool> startWorkoutWithFeedback(
   CustomWorkout workout,
 ) async {
   final problem = await controller.startWorkout(workout);
-  if (problem == null) {
-    // Nothing from the previous screen should linger over the run.
+  // Nothing from the previous screen should linger over the run.
+  if (problem == null || problem == StartProblem.noTracking) {
     messenger.clearSnackBars();
-    return true;
   }
+  if (problem == null) return true;
   messenger
     ..removeCurrentSnackBar()
     ..showSnackBar(
@@ -26,6 +26,7 @@ Future<bool> startWorkoutWithFeedback(
           StartProblem.locationOff => '請先開啟定位',
           StartProblem.locationDenied ||
           StartProblem.locationBlocked => '距離段需要定位權限',
+          StartProblem.noTracking => '沒有定位權限，這次不記錄距離',
         }),
         // A plain denial is asked again on the next start; the others need
         // the settings page.
@@ -37,5 +38,5 @@ Future<bool> startWorkoutWithFeedback(
               ),
       ),
     );
-  return false;
+  return problem == StartProblem.noTracking;
 }

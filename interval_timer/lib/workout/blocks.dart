@@ -288,6 +288,7 @@ class CustomWorkout {
     required this.prepSec,
     required this.blocks,
     this.distanceCue = DistanceCue.seconds,
+    this.trackDistance = false,
   });
 
   /// A sensible starting point for a new workout.
@@ -317,6 +318,9 @@ class CustomWorkout {
 
   /// How distance steps count down; only matters when [hasDistance].
   final DistanceCue distanceCue;
+
+  /// Records distance with GPS even without distance steps.
+  final bool trackDistance;
 
   bool get canRun =>
       blocks.isNotEmpty &&
@@ -359,12 +363,14 @@ class CustomWorkout {
     int? prepSec,
     List<Block>? blocks,
     DistanceCue? distanceCue,
+    bool? trackDistance,
   }) => CustomWorkout(
     id: id,
     name: name ?? this.name,
     prepSec: Limits.snap(prepSec ?? this.prepSec).clamp(0, Limits.maxPrepSec),
     blocks: blocks ?? this.blocks,
     distanceCue: distanceCue ?? this.distanceCue,
+    trackDistance: trackDistance ?? this.trackDistance,
   );
 
   WorkoutProgram toProgram({required int metronomeVolume}) => WorkoutProgram(
@@ -373,6 +379,7 @@ class CustomWorkout {
     steps: flattenBlocks(blocks),
     metronomeVolume: metronomeVolume,
     distanceCue: distanceCue,
+    trackDistance: trackDistance,
   );
 
   Map<String, Object?> toJson() => {
@@ -380,6 +387,7 @@ class CustomWorkout {
     'name': name,
     'prepSec': prepSec,
     'distanceCue': distanceCue.name,
+    'trackDistance': trackDistance,
     'blocks': [for (final b in blocks) b.toJson()],
   };
 
@@ -406,6 +414,7 @@ class CustomWorkout {
       distanceCue:
           DistanceCue.values.asNameMap()[json['distanceCue']] ??
           DistanceCue.seconds,
+      trackDistance: json['trackDistance'] == true,
     );
   }
 }
