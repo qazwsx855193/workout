@@ -97,7 +97,13 @@ class DistanceTracker {
       return;
     }
     final dt = fix.timeMs - anchor.timeMs;
-    if (dt <= 0) return;
+    if (dt < 0) {
+      // The clock went back: start again from here.
+      _history.clear();
+      _setAnchor(fix);
+      return;
+    }
+    if (dt == 0) return;
     final d = haversineM(anchor.lat, anchor.lon, fix.lat, fix.lon);
     if (d / (dt / 1000) > maxSpeedMps) {
       if (++_outliers >= reanchorAfterOutliers) {
@@ -176,21 +182,55 @@ class DistanceTracker {
     _anchorTimeMs = null;
     _history.clear();
     // Fold any estimate into the confirmed total so it isn't lost.
-    _total = _reported;
+    _total = math.max(_total, _reported);
   }
 
   void resume() => _paused = false;
 
-  Map<String, Object?> toJson() => {'total': math.max(_total, _reported)};
+  /// With an anchor, the confirmed total is saved next to it so a restored
+  /// tracker can measure on from that point; the estimate is kept apart so
+  /// it isn't counted twice. Without one, the estimate is folded in.
+  Map<String, Object?> toJson() {
+    final a = _anchor;
+    if (a == null) return {'total': math.max(_total, _reported)};
+    return {
+      'total': _total,
+      'reported': _reported,
+      'anchor': [a.lat, a.lon, a.accuracyM, a.timeMs],
+    };
+  }
 
   /// Restores the distance after a service restart. GPS readiness is not
-  /// restored: a new fix is needed.
+  /// restored: a new fix is needed. The first fix measures on from the
+  /// saved anchor, so the time since the last save, and while the service
+  /// was down, still counts (as a straight line).
   void restore(Object? json) {
     if (json is! Map) return;
     final t = json['total'];
-    if (t is num && t >= 0) {
-      _total = t.toDouble();
-      _reported = _total;
+    if (t is! num || t < 0 || !t.isFinite) return;
+    _total = t.toDouble();
+    final r = json['reported'];
+    _reported = r is num && r.isFinite && r > _total ? r.toDouble() : _total;
+    final a = json['anchor'];
+    if (a is List && a.length == 4) {
+      final [lat, lon, acc, time] = a;
+      if (lat is num &&
+          lon is num &&
+          acc is num &&
+          time is int &&
+          lat.abs() <= 90 &&
+          lon.abs() <= 180 &&
+          acc >= 0 &&
+          acc <= maxAccuracyM) {
+        _setAnchor(
+          GpsFix(
+            lat: lat.toDouble(),
+            lon: lon.toDouble(),
+            accuracyM: acc.toDouble(),
+            timeMs: time,
+          ),
+        );
+      }
     }
   }
 }

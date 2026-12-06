@@ -143,4 +143,83 @@ void main() {
     expect(after - before, lessThan(60));
     expect(after - before, greaterThan(30));
   });
+
+  group('restart', () {
+    DistanceTracker running() {
+      final t = DistanceTracker();
+      for (var s = 0; s <= 10; s++) {
+        t.addFix(fixAt(s * 4.0, s * 1000));
+      }
+      return t;
+    }
+
+    test('measures on from the saved fix across the gap', () {
+      final saved = running().toJson(); // 40 m at 10 s
+      // Down for 10 s while still running at 4 m/s.
+      final r = DistanceTracker()..restore(saved);
+      expect(r.distanceAt(20000), closeTo(40, 0.5));
+      r.addFix(fixAt(80, 20000));
+      expect(r.distanceAt(20000), closeTo(80, 0.5));
+      r.addFix(fixAt(88, 22000));
+      expect(r.distanceAt(22000), closeTo(88, 0.5));
+    });
+
+    test('a saved estimate is not counted twice and never goes back', () {
+      final t = running();
+      final shown = t.distanceAt(13000); // estimated past the last fix
+      expect(shown, greaterThan(41));
+      final r = DistanceTracker()..restore(t.toJson());
+      expect(r.distanceAt(13000), shown);
+      r.addFix(fixAt(52, 13000));
+      expect(r.distanceAt(13000), closeTo(52, 0.5));
+      expect(r.distanceAt(13000), greaterThanOrEqualTo(shown));
+    });
+
+    test('old saved data without a fix keeps the distance only', () {
+      final r = DistanceTracker()..restore({'total': 50});
+      expect(r.distanceAt(0), 50);
+      r.addFix(fixAt(500, 1000)); // far away: becomes the new start
+      expect(r.distanceAt(1000), 50);
+      r.addFix(fixAt(508, 2000));
+      expect(r.distanceAt(2000), closeTo(58, 0.5));
+    });
+
+    test(
+      'paused tracker saves no fix, so movement while down is not added',
+      () {
+        final t = running()..pause();
+        final json = t.toJson();
+        expect(json.containsKey('anchor'), isFalse);
+        final r = DistanceTracker()..restore(json);
+        r.addFix(fixAt(200, 60000));
+        expect(r.distanceAt(60000), closeTo(40, 0.5));
+      },
+    );
+
+    test('bad saved data is ignored', () {
+      for (final bad in [
+        {'total': -1},
+        {'total': double.nan},
+        {'total': 'x'},
+      ]) {
+        expect((DistanceTracker()..restore(bad)).distanceAt(0), 0);
+      }
+      final r = DistanceTracker()
+        ..restore({
+          'total': 10,
+          'reported': double.infinity,
+          'anchor': [999, 121.5, 5, 0],
+        });
+      expect(r.distanceAt(0), 10);
+      r.addFix(fixAt(500, 1000));
+      expect(r.distanceAt(1000), 10);
+    });
+
+    test('a clock that goes back starts again instead of stalling', () {
+      final r = DistanceTracker()..restore(running().toJson());
+      r.addFix(fixAt(44, 5000)); // earlier than the saved fix
+      r.addFix(fixAt(52, 7000));
+      expect(r.distanceAt(7000), closeTo(48, 0.5));
+    });
+  });
 }
