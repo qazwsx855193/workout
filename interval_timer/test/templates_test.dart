@@ -98,6 +98,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('saveTemplate')));
     await tester.pumpAndSettle();
+    // The template's name is offered.
+    await tester.tap(find.byKey(const Key('saveName')));
+    await tester.pumpAndSettle();
     expect(controller.workouts.map((w) => w.name), ['400 m × 8']);
     expect(find.text('已存成「400 m × 8」'), findsOneWidget);
     // Now editing the saved workout.

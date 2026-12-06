@@ -8,6 +8,7 @@ import '../workout/templates.dart';
 import '../workout/workout_plan.dart';
 import 'controls.dart';
 import 'editor_sheets.dart';
+import 'name_dialog.dart';
 import 'palette.dart';
 import 'start_feedback.dart';
 import 'swipe_action.dart';
@@ -60,8 +61,16 @@ class TemplateEditorScreen extends StatefulWidget {
 class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   late CustomWorkout _draft = widget.template.build();
 
-  void _keep() {
-    final saved = widget.controller.saveDraftAsWorkout(_draft);
+  Future<void> _keep() async {
+    final controller = widget.controller;
+    final name = await askWorkoutName(
+      context,
+      title: '存成課表',
+      initial: controller.freeWorkoutName(_draft.name),
+      taken: controller.workoutNames(),
+    );
+    if (name == null || !mounted) return;
+    final saved = controller.saveDraftAsWorkout(_draft, name: name);
     final messenger = ScaffoldMessenger.of(context);
     // Further edits go to the saved workout.
     Navigator.of(context).pushReplacement(
@@ -128,34 +137,15 @@ class _Editor extends StatelessWidget {
   }
 
   Future<void> _rename(BuildContext context) async {
-    final field = TextEditingController(text: workout.name);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: Palette.surface,
-        title: const Text('課表名稱'),
-        content: TextField(
-          controller: field,
-          autofocus: true,
-          maxLength: CustomWorkout.maxNameLength,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (v) => Navigator.of(context).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消', style: TextStyle(color: Palette.muted)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(field.text),
-            child: const Text('儲存'),
-          ),
-        ],
-      ),
+    final name = await askWorkoutName(
+      context,
+      title: '課表名稱',
+      initial: workout.name,
+      taken: controller.workoutNames(exceptId: workout.id),
     );
-    field.dispose();
-    final trimmed = name?.trim() ?? '';
-    if (trimmed.isNotEmpty) _save(workout.copyWith(name: trimmed));
+    if (name != null && name != workout.name) {
+      _save(workout.copyWith(name: name));
+    }
   }
 
   Future<void> _delete(BuildContext context) async {
