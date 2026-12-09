@@ -238,7 +238,7 @@ class RunScreen extends StatelessWidget {
                       Text(
                         s.nextPhase == null
                             ? '最後一段'
-                            : '下一段  ${phaseLabel(s.nextPhase!)} ${s.nextDistanceM != null ? formatDistance(s.nextDistanceM!) : formatDuration(s.nextDurationMs ~/ 1000)}',
+                            : '接著${phaseLabel(s.nextPhase!)} ${s.nextDistanceM != null ? formatDistance(s.nextDistanceM!) : formatDuration(s.nextDurationMs ~/ 1000)}',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 20,
