@@ -102,6 +102,13 @@ class WorkoutController extends ChangeNotifier {
     _saveHistory();
   }
 
+  void renameRecord(String id, String name) {
+    final i = _history.indexWhere((r) => r.id == id);
+    if (i < 0 || _history[i].name == name) return;
+    _history = [..._history]..[i] = _history[i].withName(name);
+    _saveHistory();
+  }
+
   /// Puts a deleted record back at [index] (undo).
   void restoreRecord(RunRecord record, int index) {
     if (recordById(record.id) != null) return;

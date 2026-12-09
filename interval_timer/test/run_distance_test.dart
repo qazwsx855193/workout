@@ -48,7 +48,7 @@ void main() {
     expect(find.byKey(const Key('waitingGps')), findsOneWidget);
     expect(find.byKey(const Key('skipGpsButton')), findsOneWidget);
     expect(find.text('直接開始'), findsOneWidget);
-    expect(find.text('下一段  跑步 400 m'), findsOneWidget);
+    expect(find.text('接著跑步 400 m'), findsOneWidget);
     expect(notificationTitle(s), '等待 GPS');
     expect(notificationButtons(s).map((b) => b.id), [
       NotificationButtonId.skipGps,

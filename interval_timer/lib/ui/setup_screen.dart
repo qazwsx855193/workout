@@ -725,6 +725,15 @@ class _HistoryPage extends StatelessWidget {
     );
   }
 
+  Future<void> _rename(BuildContext context, RunRecord record) async {
+    final name = await askWorkoutName(
+      context,
+      title: '紀錄名稱',
+      initial: record.name.isEmpty ? '訓練' : record.name,
+    );
+    if (name != null) controller.renameRecord(record.id, name);
+  }
+
   void _delete(BuildContext context, RunRecord record, int index) {
     controller.deleteRecord(record.id);
     ScaffoldMessenger.of(context)
@@ -764,6 +773,7 @@ class _HistoryPage extends StatelessWidget {
         child: _RecordTile(
           record: history[i],
           onOpen: () => _open(context, history[i]),
+          onRename: () => _rename(context, history[i]),
         ),
       ),
     );
@@ -771,10 +781,15 @@ class _HistoryPage extends StatelessWidget {
 }
 
 class _RecordTile extends StatelessWidget {
-  const _RecordTile({required this.record, required this.onOpen});
+  const _RecordTile({
+    required this.record,
+    required this.onOpen,
+    required this.onRename,
+  });
 
   final RunRecord record;
   final VoidCallback onOpen;
+  final VoidCallback onRename;
 
   @override
   Widget build(BuildContext context) {
@@ -786,6 +801,7 @@ class _RecordTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onOpen,
+        onLongPress: onRename,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
           child: Row(
