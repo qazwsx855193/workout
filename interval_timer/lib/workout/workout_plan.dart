@@ -3,6 +3,8 @@
 /// isolate and in plain unit tests.
 library;
 
+import 'run_record.dart';
+
 enum Phase { prep, warmup, work, rest, cooldown }
 
 enum CueType {
@@ -28,7 +30,7 @@ enum RunStatus { running, paused, waitingGps, finished }
 enum DistanceCue { seconds, meters }
 
 enum GpsStatus {
-  /// The workout has no distance steps; GPS is not used.
+  /// GPS is not used in this run.
   off,
 
   /// No usable fix yet.
@@ -446,6 +448,8 @@ class WorkoutSnapshot {
     this.distanceM = 0,
     this.paceSecPerKm,
     this.gps = GpsStatus.off,
+    this.segmentCoveredM,
+    this.lastRun,
   });
 
   final RunStatus status;
@@ -476,6 +480,13 @@ class WorkoutSnapshot {
   final int distanceM;
   final int? paceSecPerKm;
   final GpsStatus gps;
+
+  /// Distance covered so far in the current step, when recording distance.
+  final int? segmentCoveredM;
+
+  /// The latest finished run step, when recording distance, so its pace can
+  /// be shown during the rest that follows.
+  final RunSplit? lastRun;
 
   bool get inDistanceStep => segmentDistanceM != null;
 
@@ -514,6 +525,8 @@ class WorkoutSnapshot {
     'distanceM': distanceM,
     'paceSecPerKm': paceSecPerKm,
     'gps': gps.name,
+    'segmentCoveredM': segmentCoveredM,
+    'lastRun': lastRun?.toJson(),
   };
 
   static WorkoutSnapshot? fromJson(Object? json) {
@@ -540,6 +553,8 @@ class WorkoutSnapshot {
         distanceM: json['distanceM'] as int? ?? 0,
         paceSecPerKm: json['paceSecPerKm'] as int?,
         gps: GpsStatus.values.asNameMap()[json['gps']] ?? GpsStatus.off,
+        segmentCoveredM: json['segmentCoveredM'] as int?,
+        lastRun: RunSplit.fromJson(json['lastRun']),
       );
     } catch (_) {
       return null;

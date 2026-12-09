@@ -321,6 +321,8 @@ class WorkoutEngine {
         : RunStatus.running;
     final t = _finished ? _segStartMs : elapsedMs;
     final segElapsed = (t - _segStartMs).clamp(0, 1 << 31);
+    // Distance is only known while GPS is recording it.
+    final tracking = gps != GpsStatus.off;
 
     int segRemainingMs;
     int segDurationMs;
@@ -379,6 +381,10 @@ class WorkoutEngine {
       distanceM: distanceM.floor(),
       paceSecPerKm: speedMps > 0 ? (1000 / speedMps).round() : null,
       gps: gps,
+      segmentCoveredM: tracking && !_finished
+          ? (distanceM - _segStartDistance).clamp(0, double.infinity).floor()
+          : null,
+      lastRun: tracking ? _lastRun : null,
     );
   }
 
@@ -388,38 +394,56 @@ class WorkoutEngine {
   /// completed) when the run is stopped at [elapsedMs]. Distances are left
   /// out when [distanceM] is null (no GPS).
   List<RunSplit> splits({required int elapsedMs, double? distanceM}) {
-    RunSplit split(int i, int ms, double metres, {bool completed = true}) {
-      final seg = segments[i];
-      return RunSplit(
-        phase: seg.phase,
-        label: seg.label,
-        targetSec: seg.isDistance ? null : seg.durationMs ~/ 1000,
-        targetM: seg.distanceM,
-        durationMs: ms,
-        distanceM: distanceM == null ? null : metres.round().clamp(0, 1 << 31),
-        completed: completed,
-      );
-    }
-
+    final withDistance = distanceM != null;
     final out = [
       for (final (i, ms, m, skipped) in _splits)
-        split(i, ms, m, completed: !skipped),
+        _split(i, ms, m, withDistance: withDistance, completed: !skipped),
     ];
     if (!_finished && segments.isNotEmpty) {
       final seg = segments[_index];
       final ms = elapsedMs - _segStartMs;
       if (seg.phase != Phase.prep && ms >= 1000) {
         out.add(
-          split(
+          _split(
             _index,
             ms,
             (distanceM ?? 0) - _segStartDistance,
+            withDistance: withDistance,
             completed: false,
           ),
         );
       }
     }
     return out;
+  }
+
+  /// The latest finished run step, with its distance.
+  RunSplit? get _lastRun {
+    for (final (i, ms, m, skipped) in _splits.reversed) {
+      if (segments[i].phase == Phase.work) {
+        return _split(i, ms, m, withDistance: true, completed: !skipped);
+      }
+    }
+    return null;
+  }
+
+  RunSplit _split(
+    int i,
+    int ms,
+    double metres, {
+    required bool withDistance,
+    required bool completed,
+  }) {
+    final seg = segments[i];
+    return RunSplit(
+      phase: seg.phase,
+      label: seg.label,
+      targetSec: seg.isDistance ? null : seg.durationMs ~/ 1000,
+      targetM: seg.distanceM,
+      durationMs: ms,
+      distanceM: withDistance ? metres.round().clamp(0, 1 << 31) : null,
+      completed: completed,
+    );
   }
 
   // --- Persistence ----------------------------------------------------------
