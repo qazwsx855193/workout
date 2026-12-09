@@ -162,4 +162,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('跑完的訓練會記在這裡'), findsOneWidget);
   });
+
+  testWidgets('a long press renames a run', (tester) async {
+    await useTallScreen(tester);
+    final controller = WorkoutController()..debugAddRecord(record(id: 'a'));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => SetupScreen(controller: controller),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('tabHistory')));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('1.4 km'));
+    await tester.pumpAndSettle();
+    expect(find.text('紀錄名稱'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.history.single.name, '400 × 3');
+
+    final before = controller.dataVersion;
+    await tester.longPress(find.text('1.4 km'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('workoutName')), ' 河堤 400 ');
+    await tester.tap(find.byKey(const Key('saveName')));
+    await tester.pumpAndSettle();
+    expect(controller.history.single.name, '河堤 400');
+    expect(controller.history.single.splits, hasLength(5));
+    expect(find.text('河堤 400'), findsOneWidget);
+    expect(controller.dataVersion, greaterThan(before));
+  });
 }

@@ -98,6 +98,16 @@ class RunRecord {
   final int? distanceM;
   final List<RunSplit> splits;
 
+  RunRecord withName(String name) => RunRecord(
+    id: id,
+    startedAtMs: startedAtMs,
+    name: name,
+    finished: finished,
+    durationMs: durationMs,
+    distanceM: distanceM,
+    splits: splits,
+  );
+
   bool get hasDistance => distanceM != null;
 
   /// The run steps, the ones worth comparing.
