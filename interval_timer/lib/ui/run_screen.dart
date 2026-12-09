@@ -9,10 +9,19 @@ import '../workout/workout_plan.dart';
 import 'palette.dart';
 import 'run_summary.dart';
 
+/// Live distance and pace while running a timed step. Built but switched
+/// off until the user asks for it.
+const timedStepPaceEnabled = false;
+
 class RunScreen extends StatelessWidget {
-  const RunScreen({super.key, required this.controller});
+  const RunScreen({
+    super.key,
+    required this.controller,
+    this.showTimedStepPace = timedStepPaceEnabled,
+  });
 
   final WorkoutController controller;
+  final bool showTimedStepPace;
 
   Future<void> _confirmStop(BuildContext context) async {
     final ok = await showDialog<bool>(
@@ -182,11 +191,17 @@ class RunScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                      if (s.inDistanceStep && !waiting) ...[
+                      if (!waiting &&
+                          (s.inDistanceStep ||
+                              (showTimedStepPace &&
+                                  s.phase == Phase.work &&
+                                  s.segmentCoveredM != null))) ...[
                         Text(
                           [
-                            formatDuration(s.segmentElapsedMs ~/ 1000),
-                            '配速 ${s.paceSecPerKm == null ? '--' : formatPace(s.paceSecPerKm!)}',
+                            s.inDistanceStep
+                                ? formatDuration(s.segmentElapsedMs ~/ 1000)
+                                : formatDistance(s.segmentCoveredM!),
+                            paceText(s.paceSecPerKm),
                           ].join('   '),
                           key: const Key('distanceDetail'),
                           textAlign: TextAlign.center,
@@ -205,6 +220,20 @@ class RunScreen extends StatelessWidget {
                         color: fg,
                         height: 10,
                       ),
+                      if (lastRunText(s) case final lastRun?) ...[
+                        const SizedBox(height: 20),
+                        Text(
+                          '上一段跑步  $lastRun',
+                          key: const Key('lastRun'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            color: fg,
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       Text(
                         s.nextPhase == null

@@ -62,7 +62,28 @@ String segmentLeftText(WorkoutSnapshot s) => s.inDistanceStep
     ? formatDistance(s.segmentRemainingM ?? 0)
     : formatDuration(s.segmentRemainingSec);
 
+/// "配速 7'19"", or "配速 --" without a usable reading.
+String paceText(int? secPerKm) =>
+    '配速 ${secPerKm == null ? '--' : formatPace(secPerKm)}';
+
+/// While resting, how the run step before went: "410 m・配速 7'19"". Null
+/// at other times, before the first run step, or without GPS.
+String? lastRunText(WorkoutSnapshot s) {
+  final run = s.lastRun;
+  if (run == null || run.distanceM == null || s.phase != Phase.rest) {
+    return null;
+  }
+  if (s.status != RunStatus.running && s.status != RunStatus.paused) {
+    return null;
+  }
+  return '${formatDistance(run.distanceM!)}・${paceText(run.paceSecPerKm)}';
+}
+
 String notificationText(WorkoutSnapshot s) {
+  final lastRun = lastRunText(s);
+  if (lastRun != null && s.status == RunStatus.running) {
+    return '剩 ${segmentLeftText(s)}・上一段 $lastRun';
+  }
   if (s.hasDistance) {
     final done = '已跑 ${formatDistance(s.distanceM)}';
     return switch (s.status) {
