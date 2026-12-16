@@ -51,6 +51,7 @@ class SettingRow extends StatelessWidget {
     required this.step,
     required this.onChanged,
     this.format,
+    this.byDigit = false,
   });
 
   final String label;
@@ -65,6 +66,9 @@ class SettingRow extends StatelessWidget {
   /// Custom display, e.g. distances; the picker then steps by [step].
   final String Function(int)? format;
 
+  /// Picks hundreds, tens and units on wheels of their own.
+  final bool byDigit;
+
   String _text(int v) => format?.call(v) ?? (isTime ? formatDuration(v) : '$v');
 
   void _bump(int direction) =>
@@ -73,6 +77,8 @@ class SettingRow extends StatelessWidget {
   Future<void> _pick(BuildContext context) async {
     final sheet = isTime
         ? showTimePickerSheet(context, label, value, min, max)
+        : byDigit
+        ? showDigitPickerSheet(context, label, value, min, max)
         : showNumberPickerSheet(
             context,
             label,
@@ -209,11 +215,14 @@ Future<int?> _showPickerSheet(
   BuildContext context,
   String title,
   Widget Function(ValueSetter<int> onChanged) builder,
-  int initial,
-) {
+  int initial, {
+  (int, int)? range,
+}) {
   var current = initial;
+  bool valid() => range == null || (current >= range.$1 && current <= range.$2);
   return showModalBottomSheet<int>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Palette.surface,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -221,48 +230,66 @@ Future<int?> _showPickerSheet(
     builder: (context) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            SizedBox(
-              height: 216,
-              child: CupertinoTheme(
-                data: const CupertinoThemeData(
-                  brightness: Brightness.dark,
-                  textTheme: CupertinoTextThemeData(
-                    pickerTextStyle: TextStyle(
-                      fontSize: 24,
-                      color: Palette.text,
-                      fontFeatures: tabular,
+        child: StatefulBuilder(
+          builder: (context, setState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(
+                height: 216,
+                child: CupertinoTheme(
+                  data: const CupertinoThemeData(
+                    brightness: Brightness.dark,
+                    textTheme: CupertinoTextThemeData(
+                      pickerTextStyle: TextStyle(
+                        fontSize: 24,
+                        color: Palette.text,
+                        fontFeatures: tabular,
+                      ),
                     ),
                   ),
+                  child: builder((v) => setState(() => current = v)),
                 ),
-                child: builder((v) => current = v),
               ),
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 52,
-              child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(current),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Palette.surfaceHigh,
-                  foregroundColor: Palette.text,
-                  textStyle: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
+              if (range != null)
+                Text(
+                  '${range.$1}–${range.$2}',
+                  key: const Key('pickerRange'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: valid() ? Palette.muted : Palette.work,
+                    fontFeatures: tabular,
                   ),
                 ),
-                child: const Text('完成'),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 52,
+                child: FilledButton(
+                  onPressed: valid()
+                      ? () => Navigator.of(context).pop(current)
+                      : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Palette.surfaceHigh,
+                    foregroundColor: Palette.text,
+                    textStyle: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: const Text('完成'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -317,5 +344,85 @@ Future<int?> showNumberPickerSheet(
       ),
     ),
     value,
+  );
+}
+
+/// Picks a number up to 299 on a wheel per digit. Numbers outside
+/// [min]..[max] can be dialled on the way but not confirmed.
+Future<int?> showDigitPickerSheet(
+  BuildContext context,
+  String title,
+  int value,
+  int min,
+  int max,
+) => _showPickerSheet(
+  context,
+  title,
+  (onChanged) => _DigitWheels(initial: value, onChanged: onChanged),
+  value,
+  range: (min, max),
+);
+
+class _DigitWheels extends StatefulWidget {
+  const _DigitWheels({required this.initial, required this.onChanged});
+
+  final int initial;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_DigitWheels> createState() => _DigitWheelsState();
+}
+
+class _DigitWheelsState extends State<_DigitWheels> {
+  /// Digits on each wheel: hundreds go up to 2.
+  static const _counts = [3, 10, 10];
+
+  late final List<int> _digits = [
+    widget.initial ~/ 100,
+    widget.initial ~/ 10 % 10,
+    widget.initial % 10,
+  ];
+  late final _wheels = [
+    for (final d in _digits) FixedExtentScrollController(initialItem: d),
+  ];
+
+  @override
+  void dispose() {
+    for (final w in _wheels) {
+      w.dispose();
+    }
+    super.dispose();
+  }
+
+  void _set(int place, int digit) {
+    _digits[place] = digit;
+    widget.onChanged(_digits[0] * 100 + _digits[1] * 10 + _digits[2]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      for (final (place, count) in _counts.indexed)
+        SizedBox(
+          width: 84,
+          child: CupertinoPicker(
+            key: Key('digit$place'),
+            itemExtent: 48,
+            scrollController: _wheels[place],
+            // Tens and units go round, so 9 is one step from 0.
+            looping: count == 10,
+            selectionOverlay: CupertinoPickerDefaultSelectionOverlay(
+              capStartEdge: place == 0,
+              capEndEdge: place == _counts.length - 1,
+            ),
+            onSelectedItemChanged: (i) => _set(place, i),
+            children: [
+              for (var d = 0; d < count; d++)
+                Center(child: Text('$d', style: const TextStyle(fontSize: 30))),
+            ],
+          ),
+        ),
+    ],
   );
 }

@@ -67,7 +67,7 @@ void main() {
     await tester.ensureVisible(plusOf('BPM'));
     await tester.tap(plusOf('BPM'));
     await tester.pump();
-    expect(controller.config.bpm, 171);
+    expect(controller.config.bpm, 175);
 
     // Dragging the slider to its far left mutes the metronome.
     final slider = find.byKey(const Key('metronomeVolume'));
@@ -187,7 +187,7 @@ void main() {
     await tester.ensureVisible(restPlus);
     await tester.tap(restPlus);
     await tester.pump();
-    expect(controller.config.restBpm, 151);
+    expect(controller.config.restBpm, 155);
   });
 
   testWidgets('save as workout adds it to the workouts page', (tester) async {
@@ -259,5 +259,51 @@ void main() {
           .value,
       isFalse,
     );
+  });
+
+  testWidgets('BPM is picked digit by digit within its range', (tester) async {
+    final controller = await pumpSetup(tester);
+    controller.updateConfig(
+      controller.config.copyWith(metronomeOn: true, bpm: 170),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('runBpm'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: row, matching: find.text('170')));
+    await tester.pumpAndSettle();
+
+    Future<void> spin(int place, int steps) async {
+      await tester.drag(
+        find.byKey(Key('digit$place')),
+        Offset(0, -48.0 * steps),
+        touchSlopY: 0,
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    FilledButton done() => tester.widget<FilledButton>(
+      find.ancestor(of: find.text('完成'), matching: find.byType(FilledButton)),
+    );
+
+    // 270 is over the limit: it can be passed through, not confirmed.
+    await spin(0, 1);
+    expect(done().onPressed, isNull);
+    await spin(0, -1);
+    expect(done().onPressed, isNotNull);
+
+    await spin(1, 1);
+    await spin(2, -1); // 0 goes round to 9
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(controller.config.bpm, 189);
+
+    // The buttons outside move by 5.
+    await tester.tap(
+      find.descendant(of: row, matching: find.byIcon(Icons.remove)),
+    );
+    await tester.pump();
+    expect(controller.config.bpm, 184);
   });
 }
