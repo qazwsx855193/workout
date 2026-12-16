@@ -15,7 +15,7 @@ void main() {
     expect(_dataSamples(wav), 44100 * cueDurationMs(CueType.work) ~/ 1000);
   });
 
-  for (final bpm in [60, 170, 173, 240]) {
+  for (final bpm in [60, 170, 173, 299]) {
     test('metronome loop at $bpm bpm is whole beats of about 4 s', () {
       final loop = renderMetronomeLoop(bpm);
       final beat = metronomeBeatSamples(bpm);

@@ -287,10 +287,16 @@ void main() {
       find.ancestor(of: find.text('完成'), matching: find.byType(FilledButton)),
     );
 
-    // 270 is over the limit: it can be passed through, not confirmed.
+    // Every number from 200 up is fine.
     await spin(0, 1);
+    expect(done().onPressed, isNotNull);
+    await spin(0, -2);
+    expect(done().onPressed, isNotNull); // 070
+    // 050 is too slow: it can be passed through, not confirmed.
+    await spin(1, -2);
     expect(done().onPressed, isNull);
-    await spin(0, -1);
+    await spin(1, 2);
+    await spin(0, 1);
     expect(done().onPressed, isNotNull);
 
     await spin(1, 1);

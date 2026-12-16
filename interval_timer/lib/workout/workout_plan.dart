@@ -51,7 +51,9 @@ abstract final class Limits {
   static const minStepSec = 5;
   static const maxStepSec = 59 * 60 + 55;
   static const minBpm = 60;
-  static const maxBpm = 240;
+
+  /// The most the digit picker can show with hundreds up to 2.
+  static const maxBpm = 299;
 
   /// One tap of the BPM +/- buttons; the picker sets single beats.
   static const bpmStep = 5;
