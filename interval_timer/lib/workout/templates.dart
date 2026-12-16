@@ -31,18 +31,8 @@ StepBlock _run(int metres) =>
 
 StepBlock _rest(int sec) => StepBlock.create(Phase.rest, sec);
 
-CustomWorkout _workout(
-  String name,
-  List<Block> blocks, {
-  bool trackDistance = false,
-}) => CustomWorkout(
-  id: newBlockId(),
-  name: name,
-  prepSec: 10,
-  blocks: blocks,
-  // Time-only templates are for outdoor runs too: record the distance.
-  trackDistance: trackDistance,
-);
+CustomWorkout _workout(String name, List<Block> blocks) =>
+    CustomWorkout(id: newBlockId(), name: name, prepSec: 10, blocks: blocks);
 
 CustomWorkout _repeats(String name, int metres, int count, int restSec) =>
     _workout(name, [
@@ -97,7 +87,7 @@ final workoutTemplates = <WorkoutTemplate>[
         ],
       ),
       _cooldown(),
-    ], trackDistance: true),
+    ]),
   ),
   WorkoutTemplate(
     name: '節奏跑',

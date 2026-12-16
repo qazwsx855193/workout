@@ -170,7 +170,8 @@ class RepeatBlock extends Block {
   final int count;
   final List<Block> children;
 
-  /// Drop trailing rest steps on the final repetition.
+  /// Drop trailing rest steps on the final repetition when the workout ends
+  /// there. With anything left to do, the rest is kept.
   final bool skipLastRest;
 
   RepeatBlock copyWith({
@@ -246,8 +247,13 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
   }
   final out = <PlannedStep>[];
 
-  void walk(List<Block> list, List<RepeatPosition> positions) {
-    for (final block in list) {
+  // [atEnd]: nothing comes after the list.
+  void walk(
+    List<Block> list,
+    List<RepeatPosition> positions, {
+    required bool atEnd,
+  }) {
+    for (final (at, block) in list.indexed) {
       switch (block) {
         case StepBlock():
           out.add(
@@ -261,13 +267,16 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
           );
         case RepeatBlock():
           final noun = repeatNoun(block);
+          final blockAtEnd =
+              atEnd && expandedStepCount(list.sublist(at + 1)) == 0;
           for (var i = 1; i <= block.count; i++) {
             final before = out.length;
+            final last = blockAtEnd && i == block.count;
             walk(block.children, [
               ...positions,
               (index: i, count: block.count, noun: noun),
-            ]);
-            if (i == block.count && block.skipLastRest) {
+            ], atEnd: last);
+            if (last && block.skipLastRest) {
               while (out.length > before && out.last.phase == Phase.rest) {
                 out.removeLast();
               }
@@ -277,7 +286,7 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
     }
   }
 
-  walk(blocks, const []);
+  walk(blocks, const [], atEnd: true);
   return out;
 }
 
@@ -288,7 +297,7 @@ class CustomWorkout {
     required this.prepSec,
     required this.blocks,
     this.distanceCue = DistanceCue.seconds,
-    this.trackDistance = false,
+    this.trackDistance = true,
   });
 
   /// A sensible starting point for a new workout.
@@ -401,6 +410,7 @@ class CustomWorkout {
       if (rawBlocks is List)
         for (final b in rawBlocks) ?Block.fromJson(b),
     ];
+    final track = json['trackDistance'];
     return CustomWorkout(
       id: id is String && id.isNotEmpty ? id : newBlockId(),
       name: name is String && name.trim().isNotEmpty
@@ -414,7 +424,7 @@ class CustomWorkout {
       distanceCue:
           DistanceCue.values.asNameMap()[json['distanceCue']] ??
           DistanceCue.seconds,
-      trackDistance: json['trackDistance'] == true,
+      trackDistance: track is bool ? track : true,
     );
   }
 }

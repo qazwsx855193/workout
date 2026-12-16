@@ -36,6 +36,7 @@ class WorkoutController extends ChangeNotifier {
   static const _askedBatteryKey = 'asked_battery_optimization';
   static const _keepScreenOnKey = 'keep_screen_on';
   static const _historyKey = 'history';
+  static const _trackingDefaultKey = 'tracking_default_on';
   static const _runningIdKey = 'running_id';
   static const _serviceId = 4210;
 
@@ -195,6 +196,7 @@ class WorkoutController extends ChangeNotifier {
         }
       } catch (_) {}
     }
+    _turnOnTrackingOnce(hasConfig: raw != null);
     _runningName = _prefs!.getString(_runningNameKey) ?? '';
     _keepScreenOn = _prefs!.getBool(_keepScreenOnKey) ?? false;
     _currentRunId = _prefs!.getString(_runningIdKey);
@@ -212,6 +214,21 @@ class WorkoutController extends ChangeNotifier {
     await _importRecords();
     await syncWithService();
     notifyListeners();
+  }
+
+  /// Recording distance used to be off by default, and that was saved with
+  /// the settings and every workout. Turns it on for all of them, once, so
+  /// switching it off afterwards sticks.
+  void _turnOnTrackingOnce({required bool hasConfig}) {
+    if (_prefs!.getBool(_trackingDefaultKey) ?? false) return;
+    if (hasConfig && !_config.trackDistance) {
+      updateConfig(_config.copyWith(trackDistance: true));
+    }
+    if (_workouts.any((w) => !w.trackDistance)) {
+      _workouts = [for (final w in _workouts) w.copyWith(trackDistance: true)];
+      _saveWorkouts();
+    }
+    _prefs!.setBool(_trackingDefaultKey, true);
   }
 
   void _initService() {
