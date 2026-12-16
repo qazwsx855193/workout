@@ -87,17 +87,17 @@ void main() {
     await tester.tap(find.byKey(const Key('addWorkout')));
     await tester.pumpAndSettle();
     expect(controller.workouts, hasLength(1));
-    // Starter: 0:10 prep + 10:00 warm-up + 4 x (1:30 + 1:00) - last rest + 5:00 = 24:10.
+    // Starter: 0:10 prep + 10:00 warm-up + 4 x (1:30 + 1:00) + 5:00 = 25:10.
     expect(find.byKey(const Key('editorTotal')), findsOneWidget);
     expect(
       tester.widget<Text>(find.byKey(const Key('editorTotal'))).data,
-      '24:10',
+      '25:10',
     );
 
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('課表 1'), findsOneWidget);
-    expect(find.text('24:10・9 段'), findsOneWidget);
+    expect(find.text('25:10・10 段'), findsOneWidget);
   });
 
   testWidgets('swipe left deletes a workout, undo restores it', (tester) async {
@@ -244,20 +244,20 @@ void main() {
 
   testWidgets('basic page has a track distance switch', (tester) async {
     final controller = await pumpSetup(tester);
-    expect(controller.config.trackDistance, isFalse);
+    expect(controller.config.trackDistance, isTrue);
 
     final row = find.byKey(const Key('trackDistance'));
     await tester.ensureVisible(row);
     await tester.tap(row);
     await tester.pump();
-    expect(controller.config.trackDistance, isTrue);
+    expect(controller.config.trackDistance, isFalse);
     expect(
       tester
           .widget<Switch>(
             find.descendant(of: row, matching: find.byType(Switch)),
           )
           .value,
-      isTrue,
+      isFalse,
     );
   });
 }

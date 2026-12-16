@@ -33,13 +33,77 @@ void main() {
         'work 90 @180 [第 1 / 2 輪・第 1 / 2 組]',
         'rest 60 [第 1 / 2 輪・第 1 / 2 組]',
         'work 90 @180 [第 1 / 2 輪・第 2 / 2 組]',
-        // inner repeat's last rest is skipped; the round break follows
+        'rest 60 [第 1 / 2 輪・第 2 / 2 組]',
         'rest 180 [第 1 / 2 輪]',
         'work 90 @180 [第 2 / 2 輪・第 1 / 2 組]',
         'rest 60 [第 2 / 2 輪・第 1 / 2 組]',
         'work 90 @180 [第 2 / 2 輪・第 2 / 2 組]',
-        // outer repeat's final round drops all trailing rests
+        // the cool-down still follows, so nothing is skipped
+        'rest 60 [第 2 / 2 輪・第 2 / 2 組]',
+        'rest 180 [第 2 / 2 輪]',
         'cooldown 300',
+      ]);
+    });
+
+    test('keeps the rest between a repeat and the run that follows', () {
+      RepeatBlock sets(int sec) => RepeatBlock.create(
+        count: 3,
+        children: [step(Phase.work, sec), step(Phase.rest, 120)],
+      );
+      final steps = flattenBlocks([
+        step(Phase.warmup, 60),
+        sets(60),
+        sets(45),
+        sets(30),
+      ]);
+      for (var i = 1; i < steps.length; i++) {
+        expect(
+          steps[i].phase == Phase.work && steps[i - 1].phase == Phase.work,
+          isFalse,
+          reason: 'step $i',
+        );
+      }
+      expect(steps, hasLength(18));
+      expect(steps.last.phase, Phase.work);
+      expect(steps.fold(0, (t, s) => t + s.durationSec), 23 * 60 + 45);
+    });
+
+    test('keeps the rest between rounds without a round break', () {
+      final steps = flattenBlocks([
+        RepeatBlock.create(
+          count: 2,
+          children: [
+            RepeatBlock.create(
+              count: 2,
+              children: [step(Phase.work, 30), step(Phase.rest, 20)],
+            ),
+          ],
+        ),
+      ]);
+      expect(steps.map((s) => s.phase), [
+        for (var i = 0; i < 3; i++) ...[Phase.work, Phase.rest],
+        Phase.work,
+      ]);
+    });
+
+    test('rests at the very end are all dropped, nested ones too', () {
+      final steps = flattenBlocks([
+        RepeatBlock.create(
+          count: 2,
+          children: [
+            RepeatBlock.create(
+              count: 2,
+              children: [step(Phase.work, 30), step(Phase.rest, 20)],
+            ),
+            step(Phase.rest, 180),
+          ],
+        ),
+        // An empty repeat adds nothing to do.
+        RepeatBlock.create(count: 2),
+      ]);
+      expect(steps.map((s) => s.durationSec), [
+        ...[30, 20, 30, 20, 180],
+        ...[30, 20, 30],
       ]);
     });
 
@@ -125,9 +189,9 @@ void main() {
     test('starter workout runs and has a sensible total', () {
       final w = CustomWorkout.starter(name: '測試');
       expect(w.canRun, isTrue);
-      // 10 prep + 600 warm-up + 4×90 + 3×60 + 300 cool-down
-      expect(w.totalSec, 10 + 600 + 360 + 180 + 300);
-      expect(w.stepCount, 1 + 7 + 1);
+      // 10 prep + 600 warm-up + 4×90 + 4×60 + 300 cool-down
+      expect(w.totalSec, 10 + 600 + 360 + 240 + 300);
+      expect(w.stepCount, 1 + 8 + 1);
     });
 
     test('json round trip preserves structure and ids', () {

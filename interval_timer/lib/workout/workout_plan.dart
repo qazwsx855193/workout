@@ -82,7 +82,7 @@ class WorkoutConfig {
     this.restMetronomeOn = false,
     this.restBpm = Limits.defaultRestBpm,
     this.metronomeVolume = 60,
-    this.trackDistance = false,
+    this.trackDistance = true,
   });
 
   static const defaults = WorkoutConfig(

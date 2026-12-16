@@ -722,7 +722,7 @@ class _RepeatTile extends StatelessWidget {
                   CheckedPopupMenuItem(
                     value: 'skip',
                     checked: repeat.skipLastRest,
-                    child: const Text('最後一次不休息'),
+                    child: const Text('結束前不休息'),
                   ),
                   const PopupMenuItem(value: 'duplicate', child: Text('複製')),
                   const PopupMenuItem(value: 'delete', child: Text('刪除')),

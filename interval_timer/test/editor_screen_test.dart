@@ -135,10 +135,10 @@ void main() {
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     expect(find.text('450 m'), findsOneWidget);
-    // Prep, warm-up, 3 rests (none after the last run), cool-down + 4 × 450 m.
+    // Prep, warm-up, 4 rests, cool-down + 4 × 450 m.
     expect(
       tester.widget<Text>(find.byKey(const Key('editorTotal'))).data,
-      '1.8 km + 18:10',
+      '1.8 km + 19:10',
     );
     expect(find.text('總量'), findsOneWidget);
 
@@ -161,10 +161,11 @@ void main() {
     tester,
   ) async {
     final (controller, id) = await pumpEditor(tester);
+    expect(controller.workoutById(id)!.trackDistance, isTrue);
     await tester.ensureVisible(find.byKey(const Key('trackDistance')));
     await tester.tap(find.byKey(const Key('trackDistance')));
     await tester.pumpAndSettle();
-    expect(controller.workoutById(id)!.trackDistance, isTrue);
+    expect(controller.workoutById(id)!.trackDistance, isFalse);
 
     await tester.tap(find.text('跑步'));
     await tester.pumpAndSettle();
