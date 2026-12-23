@@ -62,6 +62,7 @@ void main() {
   ) async {
     await pumpDone(tester, record());
     expect(find.text('完成'), findsOneWidget);
+    expect(find.text('2026/12/6 下午8:01'), findsOneWidget);
     expect(find.text('1.4 km'), findsOneWidget);
     expect(find.text('7:00'), findsOneWidget);
     expect(find.text('跑步 1'), findsOneWidget);

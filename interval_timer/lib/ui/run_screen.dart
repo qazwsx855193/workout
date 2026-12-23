@@ -536,6 +536,7 @@ class DoneScreen extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                        RunDateLine(record: record),
                         const SizedBox(height: 28),
                         RunSummaryView(record: record),
                       ] else if (s != null)

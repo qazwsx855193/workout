@@ -325,6 +325,7 @@ class RecordScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
             RecordHeading(record: record),
+            RunDateLine(record: record),
             const SizedBox(height: 16),
             RunSummaryView(record: record),
           ],
@@ -332,6 +333,28 @@ class RecordScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The run's full date in small print, so a screenshot says when it was.
+class RunDateLine extends StatelessWidget {
+  const RunDateLine({super.key, required this.record});
+
+  final RunRecord record;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Text(
+      formatRunDateFull(record.startedAtMs),
+      key: const Key('runDate'),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 13,
+        color: Palette.muted,
+        fontFeatures: tabular,
+      ),
+    ),
+  );
 }
 
 /// Workout name, plus a note when the run was stopped early.

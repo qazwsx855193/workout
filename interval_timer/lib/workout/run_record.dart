@@ -161,3 +161,12 @@ String formatRunDate(int msSinceEpoch) {
   final mm = t.minute.toString().padLeft(2, '0');
   return '${t.month}/${t.day} 週${_weekdays[t.weekday - 1]} $hh:$mm';
 }
+
+/// "2026/12/6 下午8:01", with the year, for screenshots kept elsewhere.
+String formatRunDateFull(int msSinceEpoch) {
+  final t = DateTime.fromMillisecondsSinceEpoch(msSinceEpoch);
+  final half = t.hour < 12 ? '上午' : '下午';
+  final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final mm = t.minute.toString().padLeft(2, '0');
+  return '${t.year}/${t.month}/${t.day} $half$hour:$mm';
+}

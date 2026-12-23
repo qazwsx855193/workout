@@ -109,5 +109,14 @@ void main() {
   test('formatRunDate', () {
     final ms = DateTime(2026, 12, 6, 20, 1).millisecondsSinceEpoch;
     expect(formatRunDate(ms), '12/6 週日 20:01');
+    expect(formatRunDateFull(ms), '2026/12/6 下午8:01');
+    expect(
+      formatRunDateFull(DateTime(2026, 1, 2, 0, 5).millisecondsSinceEpoch),
+      '2026/1/2 上午12:05',
+    );
+    expect(
+      formatRunDateFull(DateTime(2026, 1, 2, 12, 30).millisecondsSinceEpoch),
+      '2026/1/2 下午12:30',
+    );
   });
 }
