@@ -400,23 +400,42 @@ class _WorkoutsPage extends StatelessWidget {
                       style: TextStyle(fontSize: 16, color: Palette.muted),
                     ),
                   ),
-                for (var i = 0; i < workouts.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 8),
-                  SwipeToDelete(
-                    key: ValueKey(workouts[i].id),
-                    onDelete: () => _delete(context, workouts[i], i),
-                    child: _WorkoutTile(
-                      workout: workouts[i],
-                      canStart: !controller.starting,
-                      onOpen: () => _open(context, workouts[i].id),
-                      onStart: () => startWorkoutWithFeedback(
-                        ScaffoldMessenger.of(context),
-                        controller,
-                        workouts[i],
-                      ),
-                    ),
+                // Long press and drag to reorder.
+                ReorderableListView(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  buildDefaultDragHandles: false,
+                  onReorder: controller.moveWorkout,
+                  proxyDecorator: (child, _, _) => Material(
+                    color: Colors.transparent,
+                    elevation: 6,
+                    borderRadius: BorderRadius.circular(20),
+                    child: child,
                   ),
-                ],
+                  children: [
+                    for (var i = 0; i < workouts.length; i++)
+                      ReorderableDelayedDragStartListener(
+                        key: ValueKey(workouts[i].id),
+                        index: i,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: SwipeToDelete(
+                            onDelete: () => _delete(context, workouts[i], i),
+                            child: _WorkoutTile(
+                              workout: workouts[i],
+                              canStart: !controller.starting,
+                              onOpen: () => _open(context, workouts[i].id),
+                              onStart: () => startWorkoutWithFeedback(
+                                ScaffoldMessenger.of(context),
+                                controller,
+                                workouts[i],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
