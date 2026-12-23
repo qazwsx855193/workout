@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../workout/blocks.dart';
 import '../workout/distance_tracker.dart';
 import '../workout/run_record.dart';
 import '../workout/workout_engine.dart';
@@ -104,16 +105,7 @@ class WorkoutTaskHandler extends TaskHandler {
       debugPrint('WorkoutTaskHandler: audio init failed: $e');
     }
 
-    for (final bpm in _engine.bpms) {
-      try {
-        final player = MetronomePlayer(fileTag: 'run_$bpm');
-        await player.load(bpm);
-        await player.setVolumePercent(program.metronomeVolume);
-        _metronomes[bpm] = player;
-      } catch (e) {
-        debugPrint('WorkoutTaskHandler: metronome $bpm init failed: $e');
-      }
-    }
+    await _loadMetronomes(_engine.bpms, program.metronomeVolume);
 
     final savedClock = state['clock'];
     if (savedClock == null) {
@@ -138,6 +130,21 @@ class WorkoutTaskHandler extends TaskHandler {
 
     _ticker = Timer.periodic(_tickInterval, (_) => _tick());
     _tick();
+  }
+
+  /// Prepares a player for each tempo in [bpms] that has none yet.
+  Future<void> _loadMetronomes(Set<int> bpms, int volume) async {
+    for (final bpm in bpms) {
+      if (_metronomes.containsKey(bpm)) continue;
+      try {
+        final player = MetronomePlayer(fileTag: 'run_$bpm');
+        await player.load(bpm);
+        await player.setVolumePercent(volume);
+        _metronomes[bpm] = player;
+      } catch (e) {
+        debugPrint('WorkoutTaskHandler: metronome $bpm init failed: $e');
+      }
+    }
   }
 
   // --- GPS ----------------------------------------------------------------
@@ -391,6 +398,54 @@ class WorkoutTaskHandler extends TaskHandler {
     await FlutterForegroundTask.stopService();
   }
 
+  /// Replaces what is left of the workout with [rawBlocks]: steps already
+  /// run stay, the step in progress keeps going (as edited) and the rest
+  /// follows the new blocks. Timing carries on throughout.
+  Future<void> _edit(Object? rawBlocks) async {
+    if (_finished || rawBlocks is! List) return;
+    final blocks = [for (final b in rawBlocks) ?Block.fromJson(b)];
+    if (!isWithinStepLimit(blocks)) return;
+    // GPS can't be added mid-run: the service wasn't started for it.
+    if (_tracker == null && flattenBlocks(blocks).any((s) => s.isDistance)) {
+      return;
+    }
+    // New tempos are loaded before the switch, so they play on time.
+    await _loadMetronomes({
+      for (final s in flattenBlocks(blocks)) ?s.bpm,
+    }, _engine.program.metronomeVolume);
+    if (_finished) return;
+
+    final now = _nowMs;
+    final elapsed = _clock.elapsedMs;
+    final distance = _tracker?.distanceAt(now) ?? 0;
+    if (_clock.isRunning) {
+      for (final cue in _engine.advance(elapsed, distance)) {
+        unawaited(_cues.play(cue.type));
+      }
+    }
+    if (_engine.finished) return;
+    final program = _engine.program;
+    final steps = spliceSteps(
+      program.steps,
+      program.stepIndexOf(_engine.index),
+      blocks,
+    );
+    if (steps == null) return;
+    final next = program.withSteps(steps, blocks);
+    final engine = WorkoutEngine(next, leadInMs: _engine.leadInMs);
+    if (!engine.restore(_engine.toJson())) return;
+    _engine = engine;
+    _programJson = next.toJson();
+    // A step shortened to less than it has already run ends now.
+    for (final cue in engine.endIfOver(elapsed, distance)) {
+      unawaited(_cues.play(cue.type));
+    }
+    _lastIndex = engine.index;
+    await _saveState();
+    _tick();
+    _publish(_currentSnapshot(), force: true);
+  }
+
   void _handle(String? command) {
     switch (command) {
       case TaskCommand.pause:
@@ -412,7 +467,11 @@ class WorkoutTaskHandler extends TaskHandler {
   void onReceiveData(Object data) {
     if (data is! Map) return;
     final cmd = data['cmd'];
-    if (cmd is String) _handle(cmd);
+    if (cmd == TaskCommand.edit) {
+      _edit(data['blocks']);
+    } else if (cmd is String) {
+      _handle(cmd);
+    }
   }
 
   @override

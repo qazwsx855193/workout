@@ -6,6 +6,7 @@ import '../service/protocol.dart';
 import '../service/screen_awake.dart';
 import '../service/workout_controller.dart';
 import '../workout/workout_plan.dart';
+import 'editor_screen.dart';
 import 'palette.dart';
 import 'run_summary.dart';
 
@@ -42,6 +43,22 @@ class RunScreen extends StatelessWidget {
       ),
     );
     if (ok == true) await controller.stop();
+  }
+
+  Future<void> _openLiveEdit(BuildContext context) async {
+    final live = await controller.readLiveWorkout();
+    if (!context.mounted) return;
+    if (live == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('這次的課表無法調整')));
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LiveEditorScreen(controller: controller, live: live),
+      ),
+    );
   }
 
   @override
@@ -129,6 +146,16 @@ class RunScreen extends StatelessWidget {
                               color: faint,
                               fontFeatures: tabular,
                             ),
+                          ),
+                          IconButton(
+                            key: const Key('liveEdit'),
+                            tooltip: '調整課表',
+                            onPressed: s.status == RunStatus.finished
+                                ? null
+                                : () => _openLiveEdit(context),
+                            icon: const Icon(Icons.tune),
+                            color: faint,
+                            visualDensity: VisualDensity.compact,
                           ),
                           IconButton(
                             key: const Key('keepScreenOn'),

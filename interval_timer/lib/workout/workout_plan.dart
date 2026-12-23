@@ -3,6 +3,7 @@
 /// isolate and in plain unit tests.
 library;
 
+import 'blocks.dart';
 import 'run_record.dart';
 
 enum Phase { prep, warmup, work, rest, cooldown }
@@ -247,9 +248,14 @@ class PlannedStep {
     this.distanceM,
     this.bpm,
     this.label = '',
+    this.key = '',
   });
 
   final Phase phase;
+
+  /// Identifies the step within its workout's blocks, so a workout edited
+  /// mid-run continues where it was; empty when not built from blocks.
+  final String key;
 
   /// Length of a timed step; 0 for a distance step.
   final int durationSec;
@@ -271,7 +277,17 @@ class PlannedStep {
     if (distanceM != null) 'm': distanceM,
     if (bpm != null) 'b': bpm,
     if (label.isNotEmpty) 'l': label,
+    if (key.isNotEmpty) 'k': key,
   };
+
+  PlannedStep withLabel(String label) => PlannedStep(
+    phase: phase,
+    durationSec: durationSec,
+    distanceM: distanceM,
+    bpm: bpm,
+    label: label,
+    key: key,
+  );
 
   static PlannedStep? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -280,6 +296,7 @@ class PlannedStep {
     final b = json['b'];
     final l = json['l'];
     final m = json['m'];
+    final k = json['k'];
     if (p is! String) return null;
     final phase = Phase.values.asNameMap()[p];
     if (phase == null || phase == Phase.prep) return null;
@@ -295,6 +312,7 @@ class PlannedStep {
       distanceM: distance,
       bpm: b is int ? b.clamp(Limits.minBpm, Limits.maxBpm) : null,
       label: l is String ? l : '',
+      key: k is String ? k : '',
     );
   }
 }
@@ -308,6 +326,7 @@ class WorkoutProgram {
     this.metronomeVolume = 60,
     this.distanceCue = DistanceCue.seconds,
     this.trackDistance = false,
+    this.blocks,
   });
 
   final String name;
@@ -318,6 +337,10 @@ class WorkoutProgram {
 
   /// Records distance with GPS even without distance steps.
   final bool trackDistance;
+
+  /// The blocks [steps] were built from, as last edited; null for runs
+  /// started before workouts could be edited mid-run.
+  final List<Block>? blocks;
 
   bool get hasDistance => steps.any((s) => s.isDistance);
 
@@ -331,7 +354,24 @@ class WorkoutProgram {
     steps: steps,
     metronomeVolume: metronomeVolume,
     distanceCue: distanceCue,
+    blocks: blocks,
   );
+
+  /// The same program running [steps], built from [blocks].
+  WorkoutProgram withSteps(List<PlannedStep> steps, List<Block> blocks) =>
+      WorkoutProgram(
+        name: name,
+        prepSec: prepSec,
+        steps: steps,
+        metronomeVolume: metronomeVolume,
+        distanceCue: distanceCue,
+        trackDistance: trackDistance,
+        blocks: blocks,
+      );
+
+  /// Index of the step that the engine's segment [segmentIndex] runs; -1
+  /// for prep.
+  int stepIndexOf(int segmentIndex) => segmentIndex - (prepSec > 0 ? 1 : 0);
 
   /// Prep plus every timed step; distance steps are not included.
   int get totalSec => prepSec + steps.fold(0, (t, s) => t + s.durationSec);
@@ -345,6 +385,7 @@ class WorkoutProgram {
     'distanceCue': distanceCue.name,
     'trackDistance': trackDistance,
     'steps': [for (final s in steps) s.toJson()],
+    if (blocks != null) 'blocks': [for (final b in blocks!) b.toJson()],
   };
 
   /// Parses untrusted stored data. Returns null when nothing runnable is
@@ -363,6 +404,7 @@ class WorkoutProgram {
     final prep = json['prepSec'];
     final volume = json['volume'];
     final cue = DistanceCue.values.asNameMap()[json['distanceCue']];
+    final rawBlocks = json['blocks'];
     return WorkoutProgram(
       name: name is String ? name : '',
       prepSec: prep is int ? prep.clamp(0, Limits.maxPrepSec) : 0,
@@ -370,6 +412,9 @@ class WorkoutProgram {
       metronomeVolume: volume is int ? volume.clamp(0, 100) : 60,
       distanceCue: cue ?? DistanceCue.seconds,
       trackDistance: json['trackDistance'] == true,
+      blocks: rawBlocks is List
+          ? [for (final b in rawBlocks) ?Block.fromJson(b)]
+          : null,
     );
   }
 }

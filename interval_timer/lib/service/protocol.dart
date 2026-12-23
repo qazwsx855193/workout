@@ -24,6 +24,10 @@ abstract final class TaskCommand {
 
   /// Ends the current step and starts the next.
   static const skipStep = 'skipStep';
+
+  /// Replaces what is left of the workout; sent with the new blocks under
+  /// `blocks`.
+  static const edit = 'edit';
 }
 
 abstract final class TaskMessage {

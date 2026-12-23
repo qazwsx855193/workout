@@ -106,6 +106,77 @@ class _TemplateEditorScreenState extends State<TemplateEditorScreen> {
   }
 }
 
+/// Edits the workout that is running. Nothing changes until it is applied,
+/// and the run keeps going meanwhile; saved workouts are left as they are.
+class LiveEditorScreen extends StatefulWidget {
+  const LiveEditorScreen({
+    super.key,
+    required this.controller,
+    required this.live,
+  });
+
+  final WorkoutController controller;
+  final LiveWorkout live;
+
+  @override
+  State<LiveEditorScreen> createState() => _LiveEditorScreenState();
+}
+
+class _LiveEditorScreenState extends State<LiveEditorScreen> {
+  late CustomWorkout _draft = CustomWorkout(
+    id: 'live',
+    name: widget.live.program.name,
+    prepSec: widget.live.program.prepSec,
+    blocks: widget.live.blocks,
+    distanceCue: widget.live.program.distanceCue,
+    trackDistance: widget.live.program.trackDistance,
+  );
+
+  void _apply() {
+    final problem = widget.live.problemWith(_draft.blocks);
+    if (problem != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+            content: Text(switch (problem) {
+              LiveEditProblem.tooLong => '超過 ${Limits.maxSteps} 段上限',
+              LiveEditProblem.empty => '至少要有一段',
+              LiveEditProblem.needsGps => '這次沒開 GPS，不能加距離段',
+            }),
+          ),
+        );
+      return;
+    }
+    widget.controller.editRunning(_draft.blocks);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        // The run ended meanwhile: there is nothing left to edit.
+        if (widget.controller.mode != AppMode.running) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) Navigator.of(context).maybePop();
+          });
+        }
+        return _Editor(
+          controller: widget.controller,
+          workout: _draft,
+          onSave: (next) => setState(() => _draft = next),
+          latest: () => _draft,
+          live: widget.live,
+          onApply: _apply,
+        );
+      },
+    );
+  }
+}
+
 class _Editor extends StatelessWidget {
   const _Editor({
     required this.controller,
@@ -113,6 +184,8 @@ class _Editor extends StatelessWidget {
     required this.onSave,
     required this.latest,
     this.onSaveAsWorkout,
+    this.live,
+    this.onApply,
   });
 
   final WorkoutController controller;
@@ -125,6 +198,11 @@ class _Editor extends StatelessWidget {
   /// Set when editing an unsaved template: offers to keep it instead of
   /// deleting it.
   final VoidCallback? onSaveAsWorkout;
+
+  /// Set when editing the running workout: shows its progress, and
+  /// [onApply] takes the place of starting it.
+  final LiveWorkout? live;
+  final VoidCallback? onApply;
 
   void _save(CustomWorkout next) => onSave(next);
 
@@ -188,7 +266,12 @@ class _Editor extends StatelessWidget {
   Widget build(BuildContext context) {
     final withinLimit = isWithinStepLimit(workout.blocks);
     final canRun = workout.canRun;
-    final actions = _BlockActions(context: context, editBlocks: _editBlocks);
+    final actions = _BlockActions(
+      context: context,
+      editBlocks: _editBlocks,
+      live: live,
+    );
+    final isLive = live != null;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -196,29 +279,39 @@ class _Editor extends StatelessWidget {
         appBar: AppBar(
           backgroundColor: Palette.background,
           surfaceTintColor: Colors.transparent,
-          title: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => _rename(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      workout.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+          title: isLive
+              ? const Text(
+                  '調整課表',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                )
+              : InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => _rename(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            workout.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(Icons.edit, size: 18, color: Palette.muted),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  const Icon(Icons.edit, size: 18, color: Palette.muted),
-                ],
-              ),
-            ),
-          ),
+                ),
           actions: [
-            if (onSaveAsWorkout != null)
+            if (isLive)
+              const SizedBox.shrink()
+            else if (onSaveAsWorkout != null)
               TextButton(
                 key: const Key('saveTemplate'),
                 onPressed: controller.canAddWorkout ? onSaveAsWorkout : null,
@@ -249,18 +342,21 @@ class _Editor extends StatelessWidget {
                       AppCard(
                         child: Column(
                           children: [
-                            SettingRow(
-                              label: phaseLabel(Phase.prep),
-                              color: Palette.prep,
-                              value: workout.prepSec,
-                              isTime: true,
-                              min: 0,
-                              max: Limits.maxPrepSec,
-                              step: Limits.secondStep,
-                              onChanged: (v) =>
-                                  _save(workout.copyWith(prepSec: v)),
-                            ),
-                            const RowDivider(),
+                            // Prep is over by the time anything is applied.
+                            if (!isLive) ...[
+                              SettingRow(
+                                label: phaseLabel(Phase.prep),
+                                color: Palette.prep,
+                                value: workout.prepSec,
+                                isTime: true,
+                                min: 0,
+                                max: Limits.maxPrepSec,
+                                step: Limits.secondStep,
+                                onChanged: (v) =>
+                                    _save(workout.copyWith(prepSec: v)),
+                              ),
+                              const RowDivider(),
+                            ],
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               child: withinLimit
@@ -305,7 +401,10 @@ class _Editor extends StatelessWidget {
                                       ),
                                     ),
                             ),
-                            if (workout.hasDistance) ...[
+                            // Fixed for a run in progress.
+                            if (isLive)
+                              const SizedBox.shrink()
+                            else if (workout.hasDistance) ...[
                               const RowDivider(),
                               _DistanceCueRow(
                                 value: workout.distanceCue,
@@ -349,8 +448,10 @@ class _Editor extends StatelessWidget {
                 SizedBox(
                   height: 64,
                   child: FilledButton(
-                    key: const Key('editorStart'),
-                    onPressed: canRun && !controller.starting
+                    key: Key(isLive ? 'editorApply' : 'editorStart'),
+                    onPressed: isLive
+                        ? (withinLimit ? onApply : null)
+                        : canRun && !controller.starting
                         ? () => _start(context)
                         : null,
                     style: FilledButton.styleFrom(
@@ -365,7 +466,7 @@ class _Editor extends StatelessWidget {
                         letterSpacing: 4,
                       ),
                     ),
-                    child: const Text('開始'),
+                    child: Text(isLive ? '套用' : '開始'),
                   ),
                 ),
               ],
@@ -379,10 +480,35 @@ class _Editor extends StatelessWidget {
 
 /// Tree operations shared by every row of the editor.
 class _BlockActions {
-  _BlockActions({required this.context, required this.editBlocks});
+  _BlockActions({required this.context, required this.editBlocks, this.live});
 
   final BuildContext context;
   final void Function(List<Block> Function(List<Block>)) editBlocks;
+
+  /// The running workout, when editing it mid-run.
+  final LiveWorkout? live;
+
+  late final String _currentKey = live?.currentKey ?? '';
+  late final Set<String> _doneKeys = live?.doneKeys ?? const {};
+
+  /// Where the run is relative to [block]. Only top-level blocks are marked
+  /// done: inside repeats, one block runs in many rounds.
+  _Progress progressOf(Block block, {required bool topLevel}) {
+    if (_currentKey.isNotEmpty && isStepOf(_currentKey, block.id)) {
+      return _Progress.current;
+    }
+    if (topLevel && _doneKeys.any((k) => isStepOf(k, block.id))) {
+      return _Progress.done;
+    }
+    return _Progress.none;
+  }
+
+  /// A repeat in progress can't go below the round being run.
+  int minCount(RepeatBlock repeat) =>
+      roundOf(_currentKey, repeat.id) ?? minRepeatCount;
+
+  /// The round of [repeat] being run, if it is in progress.
+  int? roundOfRepeat(RepeatBlock repeat) => roundOf(_currentKey, repeat.id);
 
   void addStep(List<int> parentPath) {
     final step = StepBlock.create(Phase.work, 90, bpm: Limits.defaultBpm);
@@ -465,6 +591,46 @@ class _BlockActions {
       editBlocks((b) => reorderBlock(b, parentPath, oldIndex, newIndex));
 }
 
+enum _Progress { none, current, done }
+
+/// Fades blocks the run has finished; they can still be edited, but only
+/// their labels change.
+class _ProgressShade extends StatelessWidget {
+  const _ProgressShade({required this.progress, required this.child});
+
+  final _Progress progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      progress == _Progress.done ? Opacity(opacity: 0.45, child: child) : child;
+}
+
+/// Small tag for the step or repeat the run is in.
+class _NowTag extends StatelessWidget {
+  const _NowTag(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(left: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: Palette.work.withValues(alpha: 0.2),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12,
+        color: Palette.work,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
 class _BlockList extends StatelessWidget {
   const _BlockList({
     required this.blocks,
@@ -499,21 +665,27 @@ class _BlockList extends StatelessWidget {
             child: SwipeToDelete(
               borderRadius: blocks[i] is RepeatBlock ? 18 : 14,
               onDelete: () => actions.remove([...parentPath, i]),
-              child: switch (blocks[i]) {
-                final StepBlock s => _StepTile(
-                  step: s,
-                  index: i,
-                  path: [...parentPath, i],
-                  actions: actions,
-                ),
-                final RepeatBlock r => _RepeatTile(
-                  repeat: r,
-                  index: i,
-                  path: [...parentPath, i],
-                  depth: depth,
-                  actions: actions,
-                ),
-              },
+              child: _ProgressShade(
+                progress: actions.progressOf(blocks[i], topLevel: depth == 0),
+                child: switch (blocks[i]) {
+                  final StepBlock s => _StepTile(
+                    step: s,
+                    index: i,
+                    path: [...parentPath, i],
+                    actions: actions,
+                    current:
+                        actions.progressOf(s, topLevel: depth == 0) ==
+                        _Progress.current,
+                  ),
+                  final RepeatBlock r => _RepeatTile(
+                    repeat: r,
+                    index: i,
+                    path: [...parentPath, i],
+                    depth: depth,
+                    actions: actions,
+                  ),
+                },
+              ),
             ),
           ),
       ],
@@ -542,12 +714,16 @@ class _StepTile extends StatelessWidget {
     required this.index,
     required this.path,
     required this.actions,
+    this.current = false,
   });
 
   final StepBlock step;
   final int index;
   final List<int> path;
   final _BlockActions actions;
+
+  /// The run is in this step now.
+  final bool current;
 
   @override
   Widget build(BuildContext context) {
@@ -578,6 +754,7 @@ class _StepTile extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (current) const _NowTag('進行中'),
               const Spacer(),
               if (step.bpm != null) ...[
                 const Icon(Icons.music_note, size: 16, color: Palette.muted),
@@ -642,7 +819,7 @@ class _RepeatTile extends StatelessWidget {
       context,
       '重複次數',
       repeat.count,
-      minRepeatCount,
+      actions.minCount(repeat),
       maxRepeatCount,
     );
     if (n != null) actions.replace(path, repeat.copyWith(count: n));
@@ -650,6 +827,7 @@ class _RepeatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final round = actions.roundOfRepeat(repeat);
     return Container(
       decoration: BoxDecoration(
         // Opaque, so the swipe-to-delete background never shows through.
@@ -672,10 +850,19 @@ class _RepeatTile extends StatelessWidget {
                 '重複',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
+              if (round != null)
+                Flexible(
+                  flex: 4,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: _NowTag('第 $round ${repeatNoun(repeat)}'),
+                  ),
+                ),
               const Spacer(),
               RepeatButton(
                 icon: Icons.remove,
-                enabled: repeat.count > minRepeatCount,
+                enabled: repeat.count > actions.minCount(repeat),
                 onStep: () => actions.replace(
                   path,
                   repeat.copyWith(count: repeat.count - 1),
