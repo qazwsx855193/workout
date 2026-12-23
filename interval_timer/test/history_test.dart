@@ -197,4 +197,34 @@ void main() {
     expect(find.text('河堤 400'), findsOneWidget);
     expect(controller.dataVersion, greaterThan(before));
   });
+
+  testWidgets('a run can be renamed from its page', (tester) async {
+    await useTallScreen(tester);
+    final controller = WorkoutController()..debugAddRecord(record(id: 'a'));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => SetupScreen(controller: controller),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('tabHistory')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1.4 km'));
+    await tester.pumpAndSettle();
+    expect(find.text('400 × 3'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('recordHeading')));
+    await tester.pumpAndSettle();
+    expect(find.text('紀錄名稱'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('workoutName')), '河堤 400');
+    await tester.tap(find.byKey(const Key('saveName')));
+    await tester.pumpAndSettle();
+    expect(controller.history.single.name, '河堤 400');
+    // The page shows the new name right away.
+    expect(find.text('河堤 400'), findsOneWidget);
+    expect(find.text('2026/12/6 下午8:01'), findsOneWidget);
+  });
 }

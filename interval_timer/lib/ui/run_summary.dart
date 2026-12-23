@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../service/protocol.dart';
+import '../service/workout_controller.dart';
 import '../workout/run_record.dart';
 import '../workout/workout_plan.dart';
 import 'controls.dart';
+import 'name_dialog.dart';
 import 'palette.dart';
 
 /// Totals and per-step results of one run. Not scrollable itself: place it
@@ -306,31 +308,60 @@ class _SplitRow extends StatelessWidget {
   }
 }
 
-/// One run from the history.
-class RecordScreen extends StatelessWidget {
-  const RecordScreen({super.key, required this.record});
+/// Asks for a new name for a run in the history.
+Future<void> renameRecord(
+  BuildContext context,
+  WorkoutController controller,
+  RunRecord record,
+) async {
+  final name = await askWorkoutName(
+    context,
+    title: '紀錄名稱',
+    initial: record.name.isEmpty ? '訓練' : record.name,
+  );
+  if (name != null) controller.renameRecord(record.id, name);
+}
 
-  final RunRecord record;
+/// One run from the history. Tap the name to rename it.
+class RecordScreen extends StatelessWidget {
+  const RecordScreen({
+    super.key,
+    required this.controller,
+    required this.recordId,
+  });
+
+  final WorkoutController controller;
+  final String recordId;
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        appBar: AppBar(
-          backgroundColor: Palette.background,
-          title: Text(formatRunDate(record.startedAtMs)),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          children: [
-            RecordHeading(record: record),
-            RunDateLine(record: record),
-            const SizedBox(height: 16),
-            RunSummaryView(record: record),
-          ],
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final record = controller.recordById(recordId);
+        if (record == null) return const Scaffold();
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Scaffold(
+            appBar: AppBar(
+              backgroundColor: Palette.background,
+              title: Text(formatRunDate(record.startedAtMs)),
+            ),
+            body: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                RecordHeading(
+                  record: record,
+                  onRename: () => renameRecord(context, controller, record),
+                ),
+                RunDateLine(record: record),
+                const SizedBox(height: 16),
+                RunSummaryView(record: record),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -359,21 +390,45 @@ class RunDateLine extends StatelessWidget {
 
 /// Workout name, plus a note when the run was stopped early.
 class RecordHeading extends StatelessWidget {
-  const RecordHeading({super.key, required this.record});
+  const RecordHeading({super.key, required this.record, this.onRename});
 
   final RunRecord record;
 
+  /// Set to make the heading a rename button.
+  final VoidCallback? onRename;
+
   @override
-  Widget build(BuildContext context) => Text(
-    [
-      if (record.name.isNotEmpty) record.name,
-      if (!record.finished) '提前結束',
-    ].join('・'),
-    textAlign: TextAlign.center,
-    style: const TextStyle(
-      fontSize: 20,
-      color: Palette.muted,
-      fontWeight: FontWeight.w600,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final text = Text(
+      [
+        if (record.name.isNotEmpty) record.name,
+        if (!record.finished) '提前結束',
+      ].join('・'),
+      key: const Key('recordHeading'),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontSize: 20,
+        color: Palette.muted,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    if (onRename == null) return text;
+    return Center(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onRename,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: text),
+              const SizedBox(width: 6),
+              const Icon(Icons.edit, size: 18, color: Palette.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
