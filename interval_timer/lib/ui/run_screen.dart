@@ -147,15 +147,25 @@ class RunScreen extends StatelessWidget {
                               fontFeatures: tabular,
                             ),
                           ),
-                          IconButton(
-                            key: const Key('liveEdit'),
-                            tooltip: '調整課表',
-                            onPressed: s.status == RunStatus.finished
-                                ? null
-                                : () => _openLiveEdit(context),
-                            icon: const Icon(Icons.tune),
-                            color: faint,
-                            visualDensity: VisualDensity.compact,
+                          // Like the other buttons, long press only while the
+                          // screen is kept on. No tooltip then: it would take
+                          // the long press.
+                          GestureDetector(
+                            onLongPress: saver && s.status != RunStatus.finished
+                                ? () => _openLiveEdit(context)
+                                : null,
+                            child: IconButton(
+                              key: const Key('liveEdit'),
+                              tooltip: saver ? null : '調整課表',
+                              onPressed: s.status == RunStatus.finished
+                                  ? null
+                                  : saver
+                                  ? _ignoreTap
+                                  : () => _openLiveEdit(context),
+                              icon: const Icon(Icons.tune),
+                              color: faint,
+                              visualDensity: VisualDensity.compact,
+                            ),
                           ),
                           IconButton(
                             key: const Key('keepScreenOn'),
