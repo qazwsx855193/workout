@@ -742,18 +742,15 @@ class _HistoryPage extends StatelessWidget {
 
   void _open(BuildContext context, RunRecord record) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => RecordScreen(record: record)),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            RecordScreen(controller: controller, recordId: record.id),
+      ),
     );
   }
 
-  Future<void> _rename(BuildContext context, RunRecord record) async {
-    final name = await askWorkoutName(
-      context,
-      title: '紀錄名稱',
-      initial: record.name.isEmpty ? '訓練' : record.name,
-    );
-    if (name != null) controller.renameRecord(record.id, name);
-  }
+  Future<void> _rename(BuildContext context, RunRecord record) =>
+      renameRecord(context, controller, record);
 
   void _delete(BuildContext context, RunRecord record, int index) {
     controller.deleteRecord(record.id);
