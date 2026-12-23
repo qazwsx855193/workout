@@ -6,6 +6,7 @@ import '../service/protocol.dart';
 import '../service/screen_awake.dart';
 import '../service/workout_controller.dart';
 import '../workout/workout_plan.dart';
+import 'editor_screen.dart';
 import 'palette.dart';
 import 'run_summary.dart';
 
@@ -42,6 +43,22 @@ class RunScreen extends StatelessWidget {
       ),
     );
     if (ok == true) await controller.stop();
+  }
+
+  Future<void> _openLiveEdit(BuildContext context) async {
+    final live = await controller.readLiveWorkout();
+    if (!context.mounted) return;
+    if (live == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('這次的課表無法調整')));
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LiveEditorScreen(controller: controller, live: live),
+      ),
+    );
   }
 
   @override
@@ -128,6 +145,26 @@ class RunScreen extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               color: faint,
                               fontFeatures: tabular,
+                            ),
+                          ),
+                          // Like the other buttons, long press only while the
+                          // screen is kept on. No tooltip then: it would take
+                          // the long press.
+                          GestureDetector(
+                            onLongPress: saver && s.status != RunStatus.finished
+                                ? () => _openLiveEdit(context)
+                                : null,
+                            child: IconButton(
+                              key: const Key('liveEdit'),
+                              tooltip: saver ? null : '調整課表',
+                              onPressed: s.status == RunStatus.finished
+                                  ? null
+                                  : saver
+                                  ? _ignoreTap
+                                  : () => _openLiveEdit(context),
+                              icon: const Icon(Icons.tune),
+                              color: faint,
+                              visualDensity: VisualDensity.compact,
                             ),
                           ),
                           IconButton(

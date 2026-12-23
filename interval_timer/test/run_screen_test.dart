@@ -50,4 +50,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('結束這次訓練？'), findsOneWidget);
   });
+
+  testWidgets('editing the run needs a long press while the screen is kept '
+      'on', (tester) async {
+    final controller = await pumpRun(tester);
+    // No run in the service here, so opening it ends in a note instead.
+    const note = '這次的課表無法調整';
+
+    await tester.tap(find.byKey(const Key('liveEdit')));
+    await tester.pumpAndSettle();
+    expect(find.text(note), findsOneWidget);
+    ScaffoldMessenger.of(
+      tester.element(find.byType(RunScreen)),
+    ).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
+
+    controller.setKeepScreenOn(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('liveEdit')));
+    await tester.pumpAndSettle();
+    expect(find.text(note), findsNothing);
+
+    await tester.longPress(find.byKey(const Key('liveEdit')));
+    await tester.pumpAndSettle();
+    expect(find.text(note), findsOneWidget);
+  });
 }

@@ -282,6 +282,21 @@ class WorkoutEngine {
     return out;
   }
 
+  /// Ends the step in progress at [elapsedMs] when it is timed and should
+  /// already have ended (it was shortened mid-run), so the next step starts
+  /// now rather than in the past. Returns the cues to play.
+  List<Cue> endIfOver(int elapsedMs, double distanceM) {
+    if (_finished || segments.isEmpty) return const [];
+    final seg = segments[_index];
+    if (seg.isDistance || _segStartMs + seg.durationMs > elapsedMs) {
+      return const [];
+    }
+    final out = <Cue>[];
+    _enterNext(elapsedMs, distanceM, (at, type) => out.add(Cue(at, type)));
+    if (elapsedMs > _processedMs) _processedMs = elapsedMs;
+    return out;
+  }
+
   // --- Metronome ----------------------------------------------------------
 
   /// The metronome to play at [elapsedMs], or null for silence. Inside a step
@@ -351,15 +366,19 @@ class WorkoutEngine {
           : 1 - segRemainingMs / seg.durationMs;
     }
 
-    // Overall progress: exact time for timed workouts, weighted otherwise.
+    // Overall progress: what is left of this step plus the steps after it,
+    // so steps that ran longer or shorter than planned (skipped, edited
+    // mid-run) don't skew it. Exact time for timed workouts, weighted
+    // otherwise.
     var doneWeight = 0.0;
     for (var i = 0; i < _index; i++) {
       doneWeight += segments[i].weightMs;
     }
     doneWeight += _finished ? seg.weightMs : seg.weightMs * segFraction;
-    final totalRemaining = hasDistance
-        ? (_totalWeightMs - doneWeight).round()
-        : (_totalWeightMs - t).clamp(0, _totalWeightMs);
+    final totalRemaining = (_totalWeightMs - doneWeight).round().clamp(
+      0,
+      _totalWeightMs,
+    );
 
     return WorkoutSnapshot(
       status: status,

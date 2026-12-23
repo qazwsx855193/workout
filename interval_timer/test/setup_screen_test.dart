@@ -119,6 +119,47 @@ void main() {
     expect(controller.workouts.map((w) => w.name), ['課表 1', '課表 2']);
   });
 
+  testWidgets('long press and drag reorders workouts', (tester) async {
+    final controller = await pumpSetup(tester);
+    controller.addWorkout();
+    controller.addWorkout();
+    controller.addWorkout();
+    await tester.tap(find.byKey(const Key('tabWorkouts')));
+    await tester.pumpAndSettle();
+
+    final from = tester.getCenter(find.text('課表 3'));
+    final to = tester.getCenter(find.text('課表 1'));
+    final gesture = await tester.startGesture(from);
+    await tester.pump(const Duration(seconds: 1));
+    for (var dy = 20.0; dy <= 200; dy += 20) {
+      await gesture.moveTo(from - Offset(0, dy));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await gesture.moveTo(to - const Offset(0, 60));
+    await tester.pump(const Duration(milliseconds: 500));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(controller.workouts.map((w) => w.name), ['課表 3', '課表 1', '課表 2']);
+
+    // A plain tap still opens the workout.
+    await tester.tap(find.text('課表 1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editorStart')), findsOneWidget);
+  });
+
+  test('moving a workout keeps the others in order', () {
+    final controller = WorkoutController()
+      ..addWorkout()
+      ..addWorkout()
+      ..addWorkout();
+    controller.moveWorkout(0, 3);
+    expect(controller.workouts.map((w) => w.name), ['課表 2', '課表 3', '課表 1']);
+    controller.moveWorkout(2, 0);
+    expect(controller.workouts.map((w) => w.name), ['課表 1', '課表 2', '課表 3']);
+    controller.moveWorkout(1, 2);
+    expect(controller.workouts.map((w) => w.name), ['課表 1', '課表 2', '課表 3']);
+  });
+
   testWidgets('messages with a button still go away on their own', (
     tester,
   ) async {

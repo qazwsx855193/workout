@@ -247,10 +247,12 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
   }
   final out = <PlannedStep>[];
 
-  // [atEnd]: nothing comes after the list.
+  // [atEnd]: nothing comes after the list. [keyPrefix]: the enclosing
+  // repeats and their rounds, see [stepKey].
   void walk(
     List<Block> list,
-    List<RepeatPosition> positions, {
+    List<RepeatPosition> positions,
+    String keyPrefix, {
     required bool atEnd,
   }) {
     for (final (at, block) in list.indexed) {
@@ -263,6 +265,7 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
               distanceM: block.meters,
               bpm: block.bpm,
               label: positionLabel(positions),
+              key: '$keyPrefix${block.id}',
             ),
           );
         case RepeatBlock():
@@ -272,10 +275,12 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
           for (var i = 1; i <= block.count; i++) {
             final before = out.length;
             final last = blockAtEnd && i == block.count;
-            walk(block.children, [
-              ...positions,
-              (index: i, count: block.count, noun: noun),
-            ], atEnd: last);
+            walk(
+              block.children,
+              [...positions, (index: i, count: block.count, noun: noun)],
+              '$keyPrefix${block.id}$_roundMark$i$_keySeparator',
+              atEnd: last,
+            );
             if (last && block.skipLastRest) {
               while (out.length > before && out.last.phase == Phase.rest) {
                 out.removeLast();
@@ -286,8 +291,135 @@ List<PlannedStep> flattenBlocks(List<Block> blocks) {
     }
   }
 
-  walk(blocks, const [], atEnd: true);
+  walk(blocks, const [], '', atEnd: true);
   return out;
+}
+
+// A step's key lists the repeats around it with their round, then the
+// step's own id: "<repeat id>#<round>/<step id>".
+const _roundMark = '#';
+const _keySeparator = '/';
+
+/// The round of the repeat [repeatId] that the step [key] is in, or null
+/// when the step is not inside that repeat.
+int? roundOf(String key, String repeatId) {
+  for (final part in key.split(_keySeparator)) {
+    final mark = part.lastIndexOf(_roundMark);
+    if (mark > 0 && part.substring(0, mark) == repeatId) {
+      return int.tryParse(part.substring(mark + 1));
+    }
+  }
+  return null;
+}
+
+/// Whether the step [key] comes from the block [blockId] or a repeat of it.
+bool isStepOf(String key, String blockId) => key
+    .split(_keySeparator)
+    .any((p) => p == blockId || p.startsWith('$blockId$_roundMark'));
+
+/// The steps a running workout continues with when its blocks are replaced
+/// by [blocks] while it runs step [current] of [steps] (-1 during prep).
+///
+/// Steps already run stay as they were, the one in progress keeps running
+/// (as edited, when [blocks] still has it), and the rest comes from [blocks]
+/// after the last step the run has reached. Null when [blocks] can't run or
+/// the result would exceed [Limits.maxSteps].
+List<PlannedStep>? spliceSteps(
+  List<PlannedStep> steps,
+  int current,
+  List<Block> blocks,
+) {
+  if (!isWithinStepLimit(blocks)) return null;
+  final next = flattenBlocks(blocks);
+  if (current < 0 || current >= steps.length) {
+    return next.isEmpty ? null : next;
+  }
+  final reached = {
+    for (final s in steps.take(current + 1))
+      if (s.key.isNotEmpty) s.key,
+  };
+  final byKey = {for (final s in next) s.key: s};
+  var resume = 0;
+  for (final (i, s) in next.indexed) {
+    if (reached.contains(s.key)) resume = i + 1;
+  }
+  final now = steps[current];
+  final out = [
+    // Done steps keep what they were; only their round labels follow.
+    for (final s in steps.take(current))
+      s.withLabel(byKey[s.key]?.label ?? s.label),
+    byKey[now.key] ?? now,
+    ...next.skip(resume),
+  ];
+  return out.length <= Limits.maxSteps ? out : null;
+}
+
+/// Why edited blocks can't replace a running workout.
+enum LiveEditProblem {
+  /// Over [Limits.maxSteps] steps.
+  tooLong,
+
+  /// Nothing left to run.
+  empty,
+
+  /// Distance steps in a run started without GPS.
+  needsGps,
+}
+
+/// A running workout as the service last saved it, for editing mid-run.
+class LiveWorkout {
+  const LiveWorkout({
+    required this.program,
+    required this.blocks,
+    required this.segmentIndex,
+  });
+
+  final WorkoutProgram program;
+  final List<Block> blocks;
+
+  /// The engine's step in progress, counting prep.
+  final int segmentIndex;
+
+  int get _current => program.stepIndexOf(segmentIndex);
+
+  /// Key of the step in progress; empty during prep.
+  String get currentKey => _current >= 0 && _current < program.steps.length
+      ? program.steps[_current].key
+      : '';
+
+  /// Keys of the steps already run.
+  Set<String> get doneKeys => {
+    for (final s in program.steps.take(_current.clamp(0, program.steps.length)))
+      s.key,
+  };
+
+  /// Reads the service's saved state; null when it can't be edited (started
+  /// by an older version, or unreadable).
+  static LiveWorkout? fromState(Object? state) {
+    if (state is! Map) return null;
+    final program = WorkoutProgram.fromJson(state['program']);
+    final blocks = program?.blocks;
+    if (program == null || blocks == null) return null;
+    final engine = state['engine'];
+    final index = engine is Map ? engine['index'] : null;
+    return LiveWorkout(
+      program: program,
+      blocks: blocks,
+      segmentIndex: index is int && index >= 0 ? index : 0,
+    );
+  }
+
+  LiveEditProblem? problemWith(List<Block> edited) {
+    if (!isWithinStepLimit(edited)) return LiveEditProblem.tooLong;
+    final steps = flattenBlocks(edited);
+    if (!program.usesGps && steps.any((s) => s.isDistance)) {
+      return LiveEditProblem.needsGps;
+    }
+    if (spliceSteps(program.steps, _current, edited) == null) {
+      return steps.isEmpty ? LiveEditProblem.empty : LiveEditProblem.tooLong;
+    }
+    return null;
+  }
 }
 
 class CustomWorkout {
@@ -389,6 +521,7 @@ class CustomWorkout {
     metronomeVolume: metronomeVolume,
     distanceCue: distanceCue,
     trackDistance: trackDistance,
+    blocks: blocks,
   );
 
   Map<String, Object?> toJson() => {
@@ -454,13 +587,17 @@ List<Block> basicIntervalBlocks(WorkoutConfig c) => [
   ),
 ];
 
-WorkoutProgram basicIntervalProgram(WorkoutConfig c) => WorkoutProgram(
-  name: basicIntervalName,
-  prepSec: c.prepSec,
-  steps: flattenBlocks(basicIntervalBlocks(c)),
-  metronomeVolume: c.metronomeVolume,
-  trackDistance: c.trackDistance,
-);
+WorkoutProgram basicIntervalProgram(WorkoutConfig c) {
+  final blocks = basicIntervalBlocks(c);
+  return WorkoutProgram(
+    name: basicIntervalName,
+    prepSec: c.prepSec,
+    steps: flattenBlocks(blocks),
+    metronomeVolume: c.metronomeVolume,
+    trackDistance: c.trackDistance,
+    blocks: blocks,
+  );
+}
 
 /// Pyramid generator input.
 class PyramidSpec {

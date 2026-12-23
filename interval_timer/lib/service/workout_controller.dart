@@ -393,6 +393,19 @@ class WorkoutController extends ChangeNotifier {
     _saveWorkouts();
   }
 
+  /// Moves a workout within the list, with [ReorderableListView] semantics:
+  /// [newIndex] counts positions before the workout is removed.
+  void moveWorkout(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _workouts.length) return;
+    final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+    if (target == oldIndex) return;
+    final list = [..._workouts];
+    final moved = list.removeAt(oldIndex);
+    list.insert(target.clamp(0, list.length), moved);
+    _workouts = list;
+    _saveWorkouts();
+  }
+
   /// Puts a deleted workout back at [index] (undo).
   void restoreWorkout(CustomWorkout workout, int index) {
     if (!canAddWorkout || workoutById(workout.id) != null) return;
@@ -602,6 +615,27 @@ class WorkoutController extends ChangeNotifier {
 
   void pause() =>
       FlutterForegroundTask.sendDataToTask({'cmd': TaskCommand.pause});
+
+  /// The running workout as it can be edited, or null when it can't be.
+  Future<LiveWorkout?> readLiveWorkout() async {
+    if (_mode != AppMode.running) return null;
+    final raw = await FlutterForegroundTask.getData<String>(
+      key: workoutStateKey,
+    );
+    if (raw == null) return null;
+    try {
+      return LiveWorkout.fromState(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Replaces what is left of the running workout with [blocks]; the run
+  /// keeps going.
+  void editRunning(List<Block> blocks) => FlutterForegroundTask.sendDataToTask({
+    'cmd': TaskCommand.edit,
+    'blocks': [for (final b in blocks) b.toJson()],
+  });
 
   /// Starts the distance step without waiting for a GPS fix.
   void skipGps() =>
